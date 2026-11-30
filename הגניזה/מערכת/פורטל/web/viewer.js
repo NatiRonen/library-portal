@@ -175,8 +175,18 @@ async function loadLibs() {
 function setLib(name) {
   S.library = name;
   const x = LIBS.find(h => h.name === name);
-  $("#lplbl").textContent = name ? `${name} (${num(x ? x.n : 0)})` : "כל הספריות";
+  $("#lplbl").textContent = name
+    ? `${name} (${num(x ? x.n : 0)}${x && x.dl != null ? ", הורדו " + num(x.dl) : ""})`
+    : "כל הספריות";
   $("#lpbtn").title = name ? name + (x && x.en ? " — " + x.en : "") : "";
+}
+// Records, and when the backend sends them (Ktiv), scanned and downloaded
+// (scanned with its scan PDF here).
+function libCounts(h) {
+  if (h.dl == null) return num(h.n);
+  return `<span title="רשומות">${num(h.n)}</span>` +
+    ` · <span title="סרוקים">סרוקים ${num(h.sc)}</span>` +
+    ` · <b class="dl" title="סרוקים שה-PDF שלהם נמצא אצלנו">הורדו ${num(h.dl)}</b>`;
 }
 function paintLibs() {
   const q = $("#lpq").value.trim().toLowerCase();
@@ -190,7 +200,7 @@ function paintLibs() {
   $("#lplist").innerHTML = all + (cut.length ? cut.map(h => `
       <div data-n="${esc(h.name)}" class="${h.name === S.library ? "sel" : ""}" role="option">
         <span>${esc(h.name)}${h.en && h.en !== h.name ? `<span class="en">${esc(h.en)}</span>` : ""}</span>
-        <small>${num(h.n)}</small></div>`).join("")
+        <small>${libCounts(h)}</small></div>`).join("")
     : '<div class="muted" style="cursor:default">לא נמצאה ספרייה</div>') +
     (l.length > cut.length ? `<div class="muted" style="cursor:default">ועוד ${num(l.length - cut.length)} — הקלד כדי לצמצם</div>` : "");
   $$(".lpsort button").forEach(b => b.classList.toggle("on", b.dataset.s === libSort));

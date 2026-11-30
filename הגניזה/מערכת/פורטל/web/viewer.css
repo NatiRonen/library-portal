@@ -205,7 +205,7 @@ ol.notes li::marker{color:var(--faint);font-size:12px}
 .lpbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lpbtn:hover{color:var(--ink);background:var(--raise)}
 .lp.open .lpbtn{color:var(--ink)}
-.lppan{position:absolute;top:calc(100% + 6px);inset-inline-start:-1px;z-index:30;width:min(440px,92vw);
+.lppan{position:absolute;top:calc(100% + 6px);inset-inline-start:-1px;z-index:30;width:min(560px,92vw);
  background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:10px;display:none}
 .lp.open .lppan{display:block}
 .lppan input{width:100%;padding:7px 10px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);
@@ -222,6 +222,7 @@ ol.notes li::marker{color:var(--faint);font-size:12px}
 .lplist div:hover,.lplist div.hi{background:var(--raise)}
 .lplist div.sel{color:var(--accent);box-shadow:inset -2px 0 0 var(--accent)}
 .lplist small{color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}
+.lplist small .dl{font-weight:500;color:var(--accent)}
 .lplist .en{color:var(--faint);font-size:12px;margin-inline-start:6px}
 
 /* ---- status line ------------------------------------------------------ */

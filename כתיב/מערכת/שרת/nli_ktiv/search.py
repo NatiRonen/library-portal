@@ -710,7 +710,8 @@ def search(store, q="", group=None, holder=None, digital=None,
     cols = ", ".join("r." + x[1] for x in c.execute("PRAGMA table_info(records)")
                      if x[1] not in ("raw", "harvested_at"))
     rows = c.execute(
-        f"SELECT {cols}, f.path AS pdf_path, {mf_pages} AS page_count"
+        f"SELECT {cols}, f.path AS pdf_path, {mf_pages} AS page_count, "
+        f"{'f.scan' if _has_scan(c) else '1'} AS pdf_scan"
         f"{', ' + sh_shard + ' AS shard' if has_shards else ', NULL AS shard'} "
         f"{base} LIMIT ? OFFSET ?",
         params + [int(limit), int(offset)]).fetchall()
@@ -718,13 +719,16 @@ def search(store, q="", group=None, holder=None, digital=None,
     out = []
     for r in rows:
         rec = {k: r[k] for k in r.keys()
-               if k not in ("raw", "pdf_path", "page_count")}
+               if k not in ("raw", "pdf_path", "page_count", "pdf_scan")}
         rec["group"] = pdfbuild.classify(r["rights"])
         rec["digital"] = bool(r["is_digital"])
         # What the reader can actually obtain, which needs both axes.
         rec["folder"] = pdfbuild.FOLDER[
             pdfbuild.folder_key(r["rights"], r["is_digital"])]
         rec["pdf"] = r["pdf_path"]
+        # A PDF of the scans, not only the catalogue cover page: what the
+        # list's "PDF" tag and its "with PDF" filter mean.
+        rec["pdf_scan"] = bool(r["pdf_path"] and r["pdf_scan"])
         rec["pages"] = r["page_count"] or 0
         out.append(rec)
 
@@ -806,6 +810,48 @@ _HOLDERS_LOCK = threading.Lock()
 
 
 HOLDERS_FILE = "holders.json"
+PDF_INDEX = None          # set by serve(): the pdf index file
+
+
+def _downloaded(store):
+    """Per holding library: {holder: (scanned, downloaded)}. Downloaded
+    ("הורדו") is scanned *and* its scan PDF is here; a cover-only PDF does
+    not count. Read from the local pdf index when it carries side_rec (the
+    delivered drive), else from the corpus joined to the index. {} when
+    there is no index."""
+    if not PDF_INDEX or not pathlib.Path(PDF_INDEX).exists():
+        return {}
+    idx = sqlite3.connect("file:" + urllib.parse.quote(str(PDF_INDEX)) + "?mode=ro",
+                          uri=True)
+    try:
+        scan = "f.scan = 1" if _has_scan(idx, "main") else "f.path IS NOT NULL"
+        if _has_table(idx, "side_rec", "main"):
+            rows = idx.execute(
+                f"SELECT s.holder, COUNT(*), SUM({scan}) FROM side_rec s "
+                "LEFT JOIN pdf_files f ON f.doc_id = s.doc_id "
+                "WHERE s.is_digital = 1 GROUP BY s.holder").fetchall()
+            return {h or "": (n, d or 0) for h, n, d in rows}
+    finally:
+        idx.close()
+    c = store.connect()
+    _attach(c, PDF_INDEX, None)
+    rows = c.execute(
+        f"SELECT r.holder, COUNT(*), SUM({scan}) FROM records r "
+        "LEFT JOIN px.pdf_files f ON f.doc_id = r.doc_id "
+        "WHERE r.is_digital = 1 GROUP BY r.holder").fetchall()
+    return {h or "": (n, d or 0) for h, n, d in rows}
+
+
+def _with_downloaded(store, rows):
+    try:
+        got = _downloaded(store)
+    except sqlite3.Error:
+        got = {}
+    if got:
+        for r in rows:
+            r["sc"], r["dl"] = got.get(r["name"], (0, 0))
+    _HOLDERS["dl_total"] = sum(d for _, d in got.values()) if got else None
+    return rows
 
 
 def _load_holders(store):
@@ -816,7 +862,7 @@ def _load_holders(store):
     if DATA_ROOT is not None:
         f = pathlib.Path(DATA_ROOT) / HOLDERS_FILE
         try:
-            rows = json.loads(f.read_text(encoding="utf-8"))
+            rows = _with_downloaded(store, json.loads(f.read_text(encoding="utf-8")))
             _HOLDERS["v"] = (rows, float("inf"))     # never stale
             _HOLDERS.pop("busy", None)
             return
@@ -828,7 +874,8 @@ def _load_holders(store):
             "SELECT holder AS name, MAX(holder_en) AS en, COUNT(*) AS n "
             "FROM records WHERE holder IS NOT NULL AND holder != '' "
             "GROUP BY holder").fetchall()
-        _HOLDERS["v"] = ([dict(r) for r in rows], time.time())
+        _HOLDERS["v"] = (_with_downloaded(store, [dict(r) for r in rows]),
+                         time.time())
     except sqlite3.Error:
         # Requests wait for the first load; leave them an empty list rather
         # than waiting forever. Retried at the next refresh.
@@ -1281,6 +1328,8 @@ def serve(store, out_dir, viewer_dir, port=8778, host="127.0.0.1",
     index_path = state_dir / "pdf_index.sqlite"
     search_path = index_file(out_dir)
     n_pdf = register_pdfs_fast(store, pathlib.Path(out_dir) / "pdf", index_path)
+    global PDF_INDEX
+    PDF_INDEX = index_path
     holders(store, warm=True)
     viewer_dir = pathlib.Path(viewer_dir)
     project_root = pathlib.Path(out_dir).parent
@@ -1818,10 +1867,15 @@ def serve(store, out_dir, viewer_dir, port=8778, host="127.0.0.1",
                      "parts": {"pdfs": pdf, "databases": dbs}}).encode())
 
             if u.path == "/api/stats":
+                if DATA_ROOT is not None and "dl_total" not in _HOLDERS:
+                    holders(store)   # the drive's list is quick: wait for it
                 c = store.connect()
                 st = {"records": c.execute("SELECT COUNT(*) n FROM records").fetchone()["n"],
                       "digital": c.execute("SELECT COUNT(*) n FROM records WHERE is_digital=1").fetchone()["n"],
-                      "pdfs": n_pdf}
+                      "pdfs": n_pdf,
+                      # scanned and its scan PDF is here; None until the
+                      # library list has loaded once (it is computed there)
+                      "downloaded": _HOLDERS.get("dl_total")}
                 return self._send(200, json.dumps(st).encode())
 
             if u.path.startswith("/pdf/"):

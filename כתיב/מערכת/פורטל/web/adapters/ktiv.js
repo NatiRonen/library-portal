@@ -22,7 +22,9 @@ function tags(r) {
   const t = [{ text: r.digital ? "קבוצה " + r.group : "—", kind: "g" + g.toLowerCase() }];
   t.push(r.digital ? { text: "סרוק", kind: "g" + g.toLowerCase() } : { text: "אינו סרוק", kind: "dim" });
   if (r.no_images) t.push({ text: partial(r) ? "חסרים צילומים בשרת" : "אין צילומים בספרייה", kind: "file" });
-  if (r.pdf) t.push({ text: "PDF", kind: "fill" });
+  // Only a PDF of the scans; a catalogue-cover-only PDF gets no tag, as the
+  // "רק עם PDF" filter leaves it out. An older server sends no pdf_scan.
+  if (r.pdf && r.pdf_scan !== false) t.push({ text: "PDF", kind: "fill" });
   return t;
 }
 
@@ -56,7 +58,11 @@ export default {
 
   async stats(ctx) {
     const s = await ctx.json("/api/stats");
-    return [["רשומות", s.records], ["סרוקים", s.digital], ["קבצי PDF", s.pdfs]];
+    // הורדו: scanned and the PDF of its scans is here (a cover-only PDF is
+    // not). An older server sends no "downloaded"; then it is left out.
+    const out = [["רשומות", s.records], ["סרוקים", s.digital]];
+    if (s.downloaded != null) out.push(["הורדו (PDF אצלנו)", s.downloaded]);
+    return out;
   },
 
   libraries: ctx => ctx.json("/api/holders"),
