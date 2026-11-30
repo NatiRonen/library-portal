@@ -145,7 +145,11 @@ def resolve_pdf(path, check=True):
     dest = cold_root()
     if dest is None:
         return None
-    s = str(p)
+    # The recorded path as written (on a Mac: forward slashes). str(p) would
+    # turn it into \Users\...\data\pdf\... on Windows, the marker was never
+    # found, and with no PDF resolved the index fell back to walking the whole
+    # drive -- over 40 minutes before the collection could open.
+    s = str(path).replace("\\", "/")
     if COLD_MARKER not in s:
         return None
     cand = pathlib.Path(dest) / "pdf" / s.split(COLD_MARKER, 1)[1]
@@ -163,6 +167,7 @@ def register_pdfs_fast(store, pdf_root, index_path):
     the number of PDFs in whichever index is in force.
     """
     index_path = pathlib.Path(index_path)
+    seed_index(store, pdf_root, index_path)   # first start on this computer
     n = 0
     current = False
     if index_path.exists():
@@ -280,8 +285,119 @@ def register_pdfs(store, pdf_root, index_path):
         _copy_side(c, idx)
         _copy_records(c, idx)
         _copy_fts(index_file(pathlib.Path(pdf_root).parent), idx)
+    _write_root(idx)
     idx.close()
     return len(rows)
+
+
+# ---- the index shipped on the drive -----------------------------------------
+#
+# Building the index on a computer that has never opened the drive copies its
+# tables off the USB hard disk: more than ten minutes the first time, with the
+# collection shown as unavailable until it is done (and started again from
+# nothing if the window is closed meanwhile). The corpus never changes, so an
+# index built once is right on every computer: a copy kept next to the data,
+# <data>/pdf_index.sqlite, is copied to the local state folder instead.
+#
+# Its paths are absolute (D:\...\pdf\... or /Volumes/.../pdf/...), so the data
+# folder they were built under is recorded with them, and rewritten to where
+# the drive is now. To ship it: after a start on the delivered drive, copy the
+# state folder's pdf_index.sqlite (or the one in the data folder of a working
+# copy run without --state-dir) to <data>/pdf_index.sqlite.
+
+def _write_root(idx):
+    if DATA_ROOT is None:
+        return
+    idx.execute("CREATE TABLE IF NOT EXISTS index_root (path TEXT)")
+    idx.execute("DELETE FROM index_root")
+    idx.execute("INSERT INTO index_root VALUES (?)", (str(DATA_ROOT),))
+
+
+def _reroot(path, old, new):
+    """<old>/pdf/... -> <new>/pdf/..., in this computer's separators."""
+    rest = path[len(old):].replace("\\", "/").lstrip("/")
+    return str(pathlib.Path(new).joinpath(*rest.split("/")))
+
+
+_ROOT_OF = re.compile(r"^(.*?)[\\/]pdf[\\/](?=[^\\/]+[\\/][^\\/]+[\\/][^\\/]+$)")
+
+
+def _shipped_root(c):
+    """The data folder the index's paths were built under. An index from
+    before index_root existed (copied from a Mac's state folder, say) does not
+    record it: it is read off a path, <root>/pdf/<group>/<folder>/<file> --
+    the same shape the viewer relies on (adapters/ktiv.js)."""
+    try:
+        row = c.execute("SELECT path FROM index_root").fetchone()
+        if row and row[0]:
+            return row[0]
+    except sqlite3.Error:
+        pass
+    for (p,) in c.execute("SELECT path FROM pdf_files WHERE path IS NOT NULL LIMIT 20"):
+        m = _ROOT_OF.match(p)
+        if m:
+            c.execute("CREATE TABLE IF NOT EXISTS index_root (path TEXT)")
+            c.execute("DELETE FROM index_root")
+            c.execute("INSERT INTO index_root VALUES (?)", (m.group(1),))
+            return m.group(1)
+    raise ValueError("the paths in the drive's index have an unknown shape")
+
+
+def seed_index(store, pdf_root, index_path):
+    """Copy the drive's index to <index_path> if there is none there yet.
+    Returns True when it did; any doubt about the copy leaves it alone, and
+    the index is then built as before."""
+    index_path = pathlib.Path(index_path)
+    shipped = pathlib.Path(pdf_root).parent / "pdf_index.sqlite"
+    if DATA_ROOT is None or not store.readonly or not shipped.is_file():
+        return False
+    try:
+        if shipped.resolve() == index_path.resolve():
+            return False                   # served without a state folder
+        if index_path.exists():
+            c = sqlite3.connect(str(index_path))
+            try:
+                if c.execute("SELECT COUNT(*) FROM pdf_files").fetchone()[0]:
+                    return False           # a local index already: keep it
+            except sqlite3.Error:
+                pass
+            finally:
+                c.close()
+        # Built before the database was last written: stale, not used.
+        if shipped.stat().st_mtime <= os.path.getmtime(store.path):
+            return False
+        import shutil
+        tmp = index_path.with_suffix(".seed.sqlite")
+        index_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(shipped, tmp)
+        c = sqlite3.connect(str(tmp), isolation_level=None)
+        try:
+            old = _shipped_root(c)
+            new = str(DATA_ROOT)
+            if old != new:
+                rows = [(_reroot(p, old, new), d) for d, p in c.execute(
+                    "SELECT doc_id, path FROM pdf_files WHERE path IS NOT NULL")
+                    if p.startswith(old)]
+                c.execute("BEGIN")
+                c.executemany("UPDATE pdf_files SET path = ? WHERE doc_id = ?", rows)
+                c.execute("UPDATE index_root SET path = ?", (new,))
+                c.execute("COMMIT")
+            n = c.execute("SELECT COUNT(*) FROM pdf_files").fetchone()[0]
+        finally:
+            c.close()
+        if not n:
+            tmp.unlink(missing_ok=True)
+            return False
+        os.replace(tmp, index_path)
+        print(f"pdf index: copied from the drive ({n:,} PDFs)", flush=True)
+        return True
+    except (sqlite3.Error, OSError, TypeError, ValueError) as e:
+        print(f"pdf index: the drive's copy was not used ({e})", flush=True)
+        try:
+            index_path.with_suffix(".seed.sqlite").unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
 
 
 # Local copies of the small per-record tables the result list joins, kept in
