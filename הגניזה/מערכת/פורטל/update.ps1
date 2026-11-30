@@ -56,7 +56,9 @@ try {
   Write-Host 'Checking which versions exist...'
   try { $latest = (Get-Text "$raw/VERSION?$stamp").Trim() }
   catch { Done 'Could not reach the update server. Check the internet connection and try again.'; exit 1 }
-  try { $versions = @((Get-Text "$raw/versions.json?$stamp") | ConvertFrom-Json) }
+  # ConvertFrom-Json in PowerShell 5 returns a JSON array as one object; assigning
+  # it first and then wrapping with @() gives one item per version.
+  try { $versions = (Get-Text "$raw/versions.json?$stamp") | ConvertFrom-Json; $versions = @($versions) }
   catch { $versions = @() }
   if ($versions.Count -eq 0) { $versions = @([pscustomobject]@{ version = $latest; note = '' }) }
 
