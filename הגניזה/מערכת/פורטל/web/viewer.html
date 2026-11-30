@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>פורטל הספרייה</title>
+<link rel="icon" href="/web/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/web/common.css">
+<link rel="stylesheet" href="/web/viewer.css">
+<script src="/web/theme.js"></script>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <a class="home" href="/" title="מסך הבית"><i data-icon="home"></i>בית</a>
+    <div class="brand"><span id="pname">…</span><small id="psub"></small></div>
+    <nav class="switch"><a class="mylink" href="my" title="כל ההערות והמאגרים שהוספת"><i data-icon="pencil"></i>ההוספות שלי</a>
+      <a class="mylink" href="my#collections"><i data-icon="bookmark"></i>המאגרים שלי</a><span id="switch"></span></nav>
+    <button id="theme" class="thm" title="מצב תצוגה" aria-label="מצב תצוגה"></button>
+  </div>
+  <div class="row">
+    <div class="strip">
+    <label class="sfield"><i data-icon="search"></i><input id="q" type="search" placeholder="חיפוש…" autocomplete="off"></label>
+    <div class="lp" id="lp">
+      <button type="button" class="lpbtn" id="lpbtn" aria-haspopup="listbox">
+        <span id="lplbl">כל הספריות</span><i data-icon="down"></i></button>
+      <div class="lppan" id="lppan">
+        <input id="lpq" placeholder="חיפוש ספרייה (עברית או אנגלית)…" autocomplete="off">
+        <div class="lpsort">מיון:
+          <button type="button" data-s="size">לפי גודל</button>
+          <button type="button" data-s="abc">לפי א–ב</button></div>
+        <div class="lplist" id="lplist" role="listbox"></div>
+      </div>
+    </div>
+    <span id="filters" class="filters"></span>
+    </div>
+    <span class="stat" id="count"></span>
+    <span class="navmode" id="navmode" hidden title="מה עושים כפתורי הבא/הקודם, החצים במקלדת והמציג במסך מלא">
+      הבא/הקודם:
+      <button type="button" data-m="shelf">בסדר המדף</button>
+      <button type="button" data-m="results">בתוצאות החיפוש</button></span>
+  </div>
+  <div class="hint" id="hint" hidden></div>
+</header>
+<main>
+  <div id="list"><div class="none">טוען…</div></div>
+  <div id="pane"><div class="none">בחר פריט מהרשימה</div></div>
+</main>
+<div class="down" id="down" hidden></div>
+<div class="sbar" id="sbar" hidden role="status" aria-live="polite"></div>
+
+<dialog class="lb" id="lb"><div class="lbbox" id="lbbox">
+  <div class="lbtop">
+    <span class="t" id="lbt"></span>
+    <!-- direction:ltr — "290 / 392" is reordered by RTL into "392 / 290". -->
+    <span class="lbn" id="lbn"></span>
+    <span class="lbn" id="lbmode" title="הבא/הקודם ממשיכים לפריט הבא בדרך הזו"></span>
+    <button class="lbb" id="lbnote" title="הוסף מידע על התמונה הזו (N)"><i data-icon="pencil"></i>מידע</button>
+    <button class="lbb" id="lbcol" title="הוסף את התמונה או את כתב היד למאגר"><i data-icon="bookmark"></i>למאגר</button>
+    <span class="lbsep"></span>
+    <button class="lbb" id="lbout" title="הקטן (−)" aria-label="הקטן"><i data-icon="zoomout"></i></button>
+    <button class="lbb" id="lbin" title="הגדל (+)" aria-label="הגדל"><i data-icon="zoomin"></i></button>
+    <button class="lbb" id="lbfit" title="התאם למסך (0)"><i data-icon="fit"></i>התאם</button>
+    <span class="lbsep"></span>
+    <button class="lbb" id="lbrl" title="סובב נגד כיוון השעון (Shift+R)" aria-label="סובב נגד כיוון השעון"><i data-icon="rotl"></i></button>
+    <button class="lbb" id="lbrr" title="סובב עם כיוון השעון (R)" aria-label="סובב עם כיוון השעון"><i data-icon="rotr"></i></button>
+    <button class="lbb" id="lbr2" title="הפוך — סיבוב של 180° (U)"><i data-icon="flip"></i>180°</button>
+    <button class="lbb" id="lbfree" title="סיבוב חופשי לכל זווית, 360° מלאות (A)"><i data-icon="compass"></i>360°</button>
+    <span class="lbfree" id="lbfreebox" hidden>
+      <input type="range" id="lbangle" min="-180" max="180" step="1" value="0" aria-label="זווית סיבוב">
+      <span class="lbn" id="lbangleval">0°</span>
+      <button class="lbb" id="lbangle0" title="חזרה לאפס">איפוס</button></span>
+    <span class="lbsep"></span>
+    <a class="lbb" id="lbfull" target="_blank" rel="noopener" title="הקובץ המקורי ברזולוציה מלאה"><i data-icon="external"></i>מקור</a>
+    <a class="lbb" id="lbdl" download title="הורד את קובץ התמונה"><i data-icon="download"></i>הורד</a>
+    <button class="lbb" id="lbstrip" title="רצועת תמונות ממוזערות (T)" aria-label="רצועת תמונות"><i data-icon="strip"></i></button>
+    <button class="lbb" id="lbfs" title="מסך מלא (F)"><i data-icon="maximize"></i>מסך מלא</button>
+    <button class="lbb" id="lbx" title="סגור (Esc)"><i data-icon="x"></i>סגור</button>
+  </div>
+  <div class="lbstage" id="lbst">
+    <!-- RTL: the page turns leftward, so "next" is the left-hand arrow. -->
+    <button class="lbnav nx" id="lbnx" title="הבא (←)" aria-label="הבא"><i data-icon="next"></i></button>
+    <div class="lbimgw" id="lbw"><img id="lbi" alt="" draggable="false"></div>
+    <button class="lbnav pv" id="lbpv" title="הקודם (→)" aria-label="הקודם"><i data-icon="prev"></i></button>
+    <div class="lbspin"><i></i></div>
+    <div class="lbmsg" id="lbm"></div>
+    <div class="lbcap" id="lbc"></div>
+    <div class="lbnotes" id="lbnotes" hidden></div>
+  </div>
+  <div class="lbstrip" id="lbs"></div>
+</div></dialog>
+
+<dialog class="udlg" id="ndlg">
+  <div class="uh" id="ndt"></div>
+  <textarea id="ndx" rows="7" placeholder="מה ידוע לך על הפריט: זיהוי, תוכן, הקשר, הפניות…"></textarea>
+  <div class="ub"><span class="muted">המידע נשמר אצלך ונכלל בחיפוש · ⌘/Ctrl+Enter לשמירה</span>
+    <button class="btn" id="ndcancel">ביטול</button><button class="btn pri" id="ndsave">שמור</button></div>
+</dialog>
+<dialog class="udlg" id="cdlg">
+  <div class="uh" id="cdt"></div>
+  <div class="cdlist" id="cdlist"></div>
+  <div class="ub"><input id="cdnew" placeholder="מאגר חדש, למשל: סידורים" autocomplete="off">
+    <button class="btn pri" id="cdadd">צור והוסף</button><button class="btn" id="cdcancel">ביטול</button></div>
+</dialog>
+
+<script type="module" src="/web/viewer.js"></script>
+</body>
+</html>

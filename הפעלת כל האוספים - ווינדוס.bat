@@ -1,0 +1,49 @@
+@echo off
+setlocal EnableExtensions
+rem Open all collections - the home screen showing every collection folder
+rem next to this file. Closing this window stops the program.
+rem No Hebrew is written in this file on purpose (see the setup file).
+chcp 65001 >nul
+cd /d "%~dp0"
+set "ROOT=%~dp0"
+if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
+set "PORT=8780"
+set "URL=http://127.0.0.1:%PORT%/"
+
+set "PORTAL="
+for /d %%C in ("%~dp0*") do for /d %%D in ("%%~C\*") do if exist "%%~D\project.json" for /d %%P in ("%%~D\*") do if exist "%%~P\hub.py" if not defined PORTAL set "PORTAL=%%~P"
+if not defined PORTAL (
+  echo No collection folders were found next to this file.
+  pause
+  exit /b 1
+)
+
+curl -s -o nul --max-time 2 "%URL%api/projects" >nul 2>&1 && (
+  echo Already open.
+  start "" "%URL%"
+  exit /b 0
+)
+
+call "%PORTAL%\python-win.cmd" find
+if not defined PY (
+  echo First run on this computer - installing Python...
+  call "%PORTAL%\python-win.cmd" install
+)
+if not defined PY (
+  echo.
+  echo Python could not be set up. Check the internet connection and try again.
+  pause
+  exit /b 1
+)
+
+echo Opening all collections... the first start can take up to a minute.
+echo The program opens in its own window. Closing that window stops it.
+echo.
+rem Its own window (pywebview, or Edge as an app window); exit code 3 means
+rem neither is available, and the browser is used as before.
+%PY% "%PORTAL%\desktop.py" --port %PORT% --root "%ROOT%"
+if not errorlevel 1 exit /b 0
+if errorlevel 3 if not errorlevel 4 %PY% "%PORTAL%\hub.py" --port %PORT% --root "%ROOT%" --open
+echo.
+echo The program stopped.
+pause

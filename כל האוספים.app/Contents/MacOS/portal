@@ -1,0 +1,61 @@
+#!/bin/bash
+# The program inside a portal .app bundle (Contents/MacOS/portal). make_app.sh
+# fills in MODE and ID:
+#   dev       PORTAL is a development checkout (fixed path, projects.json)
+#   project   the bundle sits in a collection folder: <folder>/<name>.app
+#   all       the bundle sits beside the collection folders
+# Opens the portal in its own window (desktop.py). Where that cannot be done
+# yet — no Python, or no window library — it opens the folder's Terminal
+# launcher instead, which installs what is missing and uses the browser.
+MODE="all"
+ID=""
+PORTAL=""
+PORT=8780
+
+APP="$(cd "$(dirname "$0")/../.." && pwd)"
+HOME_DIR="$(dirname "$APP")"
+LOG="$HOME/Library/Application Support/פורטל הספרייה/portal.log"
+mkdir -p "$(dirname "$LOG")"
+
+fallback() {
+  [ -n "$1" ] && [ -f "$1" ] && exec open -a Terminal "$1"
+  osascript -e "display alert \"פורטל הספרייה\" message \"$2\"" >/dev/null 2>&1
+  exit 1
+}
+
+case "$MODE" in
+  dev)
+    ARGS=(--port "$PORT")
+    FALLBACK="$PORTAL/Portal.command" ;;
+  project)
+    PORTAL="$HOME_DIR/מערכת/פורטל"
+    ARGS=(--port "$PORT" --start "$ID" --open-project "$ID")
+    FALLBACK="$HOME_DIR/הפעלה - מק.command" ;;
+  all)
+    PORTAL=""
+    for d in "$HOME_DIR"/*/מערכת/פורטל; do
+      [ -f "$d/desktop.py" ] && { PORTAL="$d"; break; }
+    done
+    ARGS=(--port "$PORT" --root "$HOME_DIR")
+    FALLBACK="$HOME_DIR/הפעלת כל האוספים - מק.command" ;;
+esac
+[ -f "$PORTAL/desktop.py" ] || fallback "" "לא נמצאה התיקייה 'מערכת' ליד התוכנה. יש להשאיר אותה בתוך תיקיית האוסף."
+
+PY=""
+if [ -f "$PORTAL/python-mac.sh" ]; then
+  # shellcheck source=/dev/null
+  . "$PORTAL/python-mac.sh"
+  PY="$(find_python)"
+else
+  for c in /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+    [ -x "$c" ] && { PY="$c"; break; }
+  done
+fi
+[ -n "$PY" ] || fallback "$FALLBACK" "Python לא מותקן. יש להריץ את 'התקנה - מק'."
+"$PY" "$PORTAL/desktop.py" --check-gui >/dev/null 2>&1 \
+  || "$PY" "$PORTAL/desktop.py" --install-gui >>"$LOG" 2>&1 \
+  || fallback "$FALLBACK" "לא ניתן לפתוח חלון. יש להריץ את 'התקנה - מק'."
+
+# exec: the bundle keeps this process, so a second double-click brings the
+# open window forward instead of starting another portal.
+exec "$PY" "$PORTAL/desktop.py" "${ARGS[@]}" >>"$LOG" 2>&1

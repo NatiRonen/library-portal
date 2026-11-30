@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>פורטל הגניזה — עבר לפורטל הספרייה</title>
+<style>
+  :root{--bg:#f6f4ef;--panel:#fffdf8;--ink:#241f18;--muted:#6d6353;--line:#e0d8c8;--accent:#2f6f6b}
+  @media (prefers-color-scheme:dark){:root{--bg:#16140f;--panel:#1e1b15;--ink:#ece5d8;--muted:#9d9384;--line:#332e25;--accent:#68b3ad}}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif}
+  main{max-width:34rem;margin:16vh auto;padding:0 1.5rem}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px 24px}
+  h1{font-size:19px;margin:0 0 8px}
+  a{color:var(--accent)}
+  code{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:1px 6px;direction:ltr;display:inline-block}
+  .muted{color:var(--muted);font-size:13.5px}
+</style>
+</head>
+<body>
+<main><div class="card" id="box"><h1>פותח את הגניזה בפורטל הספרייה…</h1>
+  <div class="muted">החיפוש והתצוגה של כל האוספים עברו לצופה אחד משותף.</div></div></main>
+<script>
+/* The browsing screen that used to live here moved to the library portal
+   (one shared viewer for the Genizah, Ktiv and whatever comes next). This
+   page only forwards — keeping any deep link (?alma=, ?fgp=, ?shelfmark=,
+   ?inventory=) — and says how to start the portal when it is not running. */
+const PORTAL = `${location.protocol}//${location.hostname}:8780`;
+const target = `${PORTAL}/p/genizah/${location.search}`;
+fetch(PORTAL + "/api/projects", { mode: "no-cors", cache: "no-store" })
+  .then(() => location.replace(target))
+  .catch(() => {
+    document.getElementById("box").innerHTML = `
+      <h1>פורטל הספרייה אינו פועל</h1>
+      <p>החיפוש והתצוגה של הגניזה נמצאים עכשיו בפורטל הספרייה, בכתובת
+        <a href="${target}"><code>${PORTAL}</code></a>.</p>
+      <p class="muted">כדי להפעיל אותו: לחיצה כפולה על <b>„פתח את הגניזה”</b> שבתיקיית
+        הגניזה (<code>מק.command</code> במק, <code>ווינדוס.bat</code> בווינדוס).
+        אחר כך <a href="">רענן את הדף</a>.</p>`;
+  });
+</script>
+</body>
+</html>

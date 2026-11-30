@@ -1,0 +1,11 @@
+*.sqlite
+*.sqlite-*
+*.db
+*.log
+*.pdf
+__pycache__/
+.DS_Store
+._*
+.viewer_password
+.viewer_token
+נתונים/

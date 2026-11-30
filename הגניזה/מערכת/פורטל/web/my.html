@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ההוספות שלי</title>
+<link rel="icon" href="/web/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/web/common.css">
+<script src="/web/theme.js"></script>
+<style>
+  header{background:var(--bg);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  .hwrap{max-width:1150px;margin:0 auto;padding:12px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .home{font-size:13px;padding:4px 6px;color:var(--muted);display:inline-flex;gap:6px;align-items:center;border-radius:4px;
+    transition:color var(--ease),background-color var(--ease)}
+  .home:hover{color:var(--ink);background:var(--raise);text-decoration:none}
+  .brand{font-family:var(--serif);font-weight:500;font-size:22px;padding-inline-start:14px;border-inline-start:1px solid var(--line)}
+  .tabs{display:flex;gap:18px;margin-inline-start:18px;align-self:stretch}
+  .tabs a{font-size:14px;padding:4px 0;color:var(--muted);display:inline-flex;gap:6px;align-items:center;
+    border-bottom:1px solid transparent;transition:color var(--ease),border-color var(--ease)}
+  .tabs a:hover{color:var(--ink);text-decoration:none}
+  .tabs a.on{color:var(--accent);border-bottom-color:var(--accent);text-decoration:none}
+  #theme{margin-inline-start:auto}
+  main{max-width:1150px;margin:0 auto;padding:26px 22px 64px}
+  .bar{display:flex;gap:10px;align-items:center;margin-bottom:20px;flex-wrap:wrap}
+  .bar input,.bar select{padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);
+    color:var(--ink);font:inherit;font-size:14px;outline:0;transition:border-color var(--ease)}
+  .bar input:focus,.bar select:focus{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+  .bar input{flex:1;min-width:220px}
+  .stat{color:var(--muted);font-size:12.5px}
+  .none{color:var(--muted);padding:40px;text-align:center}
+  .entry{display:grid;grid-template-columns:72px 1fr;gap:18px;padding:16px 0;border-bottom:1px solid var(--line2)}
+  .entry .th{width:72px;height:90px;border-radius:3px;background:var(--panel);border:1px solid var(--line);
+    overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--faint)}
+  .entry .th img{width:100%;height:100%;object-fit:cover}
+  .entry .t{font-family:var(--serif);font-weight:500;font-size:18px;line-height:1.35}
+  .entry .t a{color:var(--ink)} .entry .t a:hover{color:var(--accent)}
+  .entry .s{color:var(--muted);font-size:12.5px;margin-top:2px}
+  .proj{display:inline-flex;align-items:center;gap:6px;font-family:var(--sans);font-size:11.5px;color:var(--muted);
+    margin-inline-end:10px;vertical-align:2px}
+  .proj::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--faint)}
+  .note{margin-top:10px;border-inline-start:1px solid var(--faint);padding:2px 14px;white-space:pre-wrap;
+    font-family:var(--serif);font-size:16px;line-height:1.6;word-break:break-word}
+  .note .m{display:block;color:var(--faint);font-family:var(--sans);font-size:11.5px;margin-bottom:2px}
+  .lnk{border:0;background:transparent;color:var(--accent);cursor:pointer;font:inherit;font-size:12px;padding:0 4px}
+  .lnk:hover{text-decoration:underline;text-underline-offset:3px}
+  .acts{margin-top:8px;display:flex;gap:12px;font-size:13px;flex-wrap:wrap}
+  .cols{display:grid;gap:26px 22px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+  .col{cursor:pointer}
+  .col .cv{height:130px;background:var(--panel);border:1px solid var(--line);border-radius:3px;display:flex;align-items:center;
+    justify-content:center;color:var(--faint);overflow:hidden;transition:border-color var(--ease)}
+  .col:hover .cv{border-color:var(--accent)}
+  .col .cv img{width:100%;height:100%;object-fit:cover}
+  .col .cv .ic{width:26px;height:26px}
+  .col .cb{padding:9px 0 0}
+  .col .cn{font-family:var(--serif);font-weight:500;font-size:18px;line-height:1.3;transition:color var(--ease)}
+  .col:hover .cn{color:var(--accent)}
+  .col .cc{color:var(--muted);font-size:12px}
+  .grid{display:grid;gap:22px 16px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+  .mem{display:flex;flex-direction:column}
+  .mem .cv{height:180px;background:var(--panel);border:1px solid var(--line);border-radius:3px;display:flex;align-items:center;
+    justify-content:center;color:var(--faint);transition:border-color var(--ease)}
+  .mem .cv:hover{border-color:var(--accent)}
+  .mem .cv img{width:100%;height:100%;object-fit:contain}
+  .mem .cv .ic{width:26px;height:26px}
+  .mem .mb{padding:8px 0 0;font-size:13px;flex:1;display:flex;flex-direction:column;gap:3px}
+  .mem .mb b{font-family:var(--serif);font-weight:500;font-size:15.5px;line-height:1.35}
+  .mem .mb b a{color:var(--ink)} .mem .mb b a:hover{color:var(--accent)}
+  .mem .mb .muted{font-size:11.5px}
+  .mem .ma{display:flex;justify-content:space-between;margin-top:auto;padding-top:4px}
+  h2{margin:0;font-family:var(--serif);font-weight:500;font-size:30px;line-height:1.2}
+  .colhead{display:flex;gap:12px;align-items:baseline;margin-bottom:20px;flex-wrap:wrap}
+  .mem{position:relative}
+  .mem .pick{position:absolute;top:8px;inset-inline-start:8px;width:15px;height:15px;margin:0;z-index:2;
+    cursor:pointer;accent-color:var(--accent)}
+  .mem.picked .cv{border-color:var(--accent)}
+  .mbulk{position:sticky;top:62px;z-index:4;display:flex;gap:6px;align-items:center;padding:6px 12px;margin-bottom:16px;
+    border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:13px;min-height:44px;flex-wrap:nowrap;
+    overflow-x:auto;white-space:nowrap}
+  .mbulk.on{background:var(--raise)}
+  .mbulk label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;margin-inline-end:8px}
+  .mbulk input{width:14px;height:14px;margin:0;accent-color:var(--accent)}
+  .mbulk .btn{font-size:12.5px;padding:4px 9px}
+  dialog.pickc{border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);
+    width:min(520px,94vw);padding:18px 20px}
+  dialog.pickc>b{font-family:var(--serif);font-weight:500;font-size:18px}
+  dialog.pickc::backdrop{background:rgba(10,8,5,.6)}
+  .pcl{display:flex;flex-wrap:wrap;gap:4px;max-height:40vh;overflow:auto;margin:12px 0}
+  .pcn{display:flex;gap:6px}
+  .pcn input{flex:1;padding:7px 10px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);font:inherit}
+</style>
+</head>
+<body>
+<header><div class="hwrap">
+  <a class="home" id="home" href="/"><i data-icon="home"></i>בית</a>
+  <div class="brand" id="brand">ההוספות שלי</div>
+  <nav class="tabs"><a href="#notes" data-tab="notes"><i data-icon="pencil"></i>הערות ומידע</a><a href="#collections" data-tab="collections"><i data-icon="bookmark"></i>מאגרים</a></nav>
+  <button id="theme" class="thm" title="מצב תצוגה" aria-label="מצב תצוגה"></button>
+</div></header>
+<main id="main"><div class="none"><span class="spin"></span></div></main>
+<dialog class="pickc" id="pickc"><b id="pct"></b>
+  <div class="pcl" id="pcl"></div>
+  <div class="pcn"><input id="pcnew" placeholder="או מאגר חדש…" autocomplete="off">
+    <button class="btn pri" id="pcadd">צור</button><button class="btn" id="pcx">ביטול</button></div>
+</dialog>
+<script type="module">
+import { ic, deco } from "/web/icons.js";
+deco();
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const num = n => Number(n || 0).toLocaleString("he-IL");
+const day = t => new Date(t * 1000).toLocaleDateString("he-IL");
+const main = document.getElementById("main");
+const get = (p, q) => fetch(`/api/user/${p}` + (q ? "?" + new URLSearchParams(q) : "")).then(r => r.json());
+const post = (p, b) => fetch(`/api/user/${p}`, { method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(b) }).then(r => r.json());
+const reg = await fetch("/api/projects").then(r => r.json());
+const PROJ = Object.fromEntries(reg.projects.map(p => [p.id, p]));
+/* Opened from inside a collection (/p/<id>/my) the page belongs to that
+   collection alone: only its notes and its own "מאגרים", and the way back
+   leads to it, not to the home screen that lists every collection. */
+const SCOPE = (location.pathname.match(/^\/p\/([^/]+)\/my\/?$/) || [])[1] || "";
+if (SCOPE) {
+  const p = PROJ[SCOPE] || { name: SCOPE };
+  const home = document.getElementById("home");
+  home.href = `/p/${encodeURIComponent(SCOPE)}/`;
+  home.innerHTML = `${ic("prev")}חזרה ל${esc(p.name)}`;
+  document.getElementById("brand").textContent = `${p.name} · ההוספות שלי`;
+  document.title = `${p.name} — ההוספות שלי`;
+  if (p.accent) document.documentElement.style.setProperty("--accent2", p.accent);
+}
+const projTag = id => SCOPE ? "" : (id => { const p = PROJ[id] || { name: id }; return `<span class="proj">${esc(p.name)}</span>`; })(id);
+const openURL = (project, key, page) => `/p/${encodeURIComponent(project)}/?open=${encodeURIComponent(key)}` +
+  (page ? `&page=${encodeURIComponent(page)}` : "");
+
+function route() {
+  const h = location.hash.slice(1) || "notes";
+  document.querySelectorAll(".tabs a").forEach(a => a.classList.toggle("on", h.startsWith(a.dataset.tab)));
+  if (h.startsWith("collections/")) return showCollection(+h.split("/")[1]);
+  if (h.startsWith("collections")) return showCollections();
+  return showNotes();
+}
+addEventListener("hashchange", route);
+
+/* ---- notes: every note, newest first, searchable ---- */
+let nq = "", nproj = SCOPE;
+async function showNotes() {
+  main.innerHTML = `<div class="bar">
+      <input id="nq" type="search" placeholder="חיפוש בהערות, בכותרות ובמדפים…" value="${esc(nq)}">
+      ${SCOPE || reg.projects.length < 2 ? "" : `<select id="np"><option value="">כל האוספים</option>${reg.projects.map(p =>
+        `<option value="${esc(p.id)}"${p.id === nproj ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`}
+      <span class="stat" id="nc"></span></div><div id="nl"><div class="none"><span class="spin"></span></div></div>`;
+  let t = null;
+  const q = document.getElementById("nq");
+  q.oninput = () => { clearTimeout(t); t = setTimeout(() => { nq = q.value; paintNotes(); }, 250); };
+  const np = document.getElementById("np");
+  if (np) np.onchange = e => { nproj = e.target.value; paintNotes(); };
+  paintNotes();
+}
+async function paintNotes() {
+  const notes = await get("notes", { q: nq, project: nproj });
+  document.getElementById("nc").textContent = `${num(notes.length)} הערות`;
+  const box = document.getElementById("nl");
+  if (!notes.length) { box.innerHTML = `<div class="none">${nq ? "לא נמצאו הערות" : "עוד לא הוספת מידע. בצופה: לחיצה ימנית על כתב יד או על תמונה ← \"הוסף מידע\"."}</div>`; return; }
+  // One card per item (record or page), its notes inside.
+  const groups = new Map();
+  for (const n of notes) {
+    const k = n.project + "\u0000" + n.key + "\u0000" + n.page;
+    if (!groups.has(k)) groups.set(k, { ...n, list: [] });
+    groups.get(k).list.push(n);
+  }
+  box.innerHTML = [...groups.values()].map(g => `
+    <div class="entry">
+      <a class="th" href="${openURL(g.project, g.key, g.page)}">${g.thumb ? `<img loading="lazy" src="${esc(g.thumb)}" alt="">` : ic("pencil")}</a>
+      <div>
+        <div class="t">${projTag(g.project)}<a href="${openURL(g.project, g.key, g.page)}">${esc(g.title || g.key)}</a></div>
+        <div class="s">${esc(g.sub || "")}${g.page ? ` · תמונה: ${esc(g.page_label || g.page)}` : " · כתב היד כולו"}</div>
+        ${g.list.map(n => `<div class="note"><span class="m">${day(n.updated)}
+            <button class="lnk" data-edit="${n.id}">עריכה</button><button class="lnk" data-del="${n.id}">מחיקה</button></span>${esc(n.text)}</div>`).join("")}
+      </div></div>`).join("");
+  box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm("למחוק את ההערה?")) return;
+    await post("notes/delete", { id: +b.dataset.del }); paintNotes();
+  });
+  box.querySelectorAll("[data-edit]").forEach(b => b.onclick = async () => {
+    const n = notes.find(x => x.id === +b.dataset.edit);
+    const text = prompt("עריכת ההערה:", n.text);
+    if (text === null) return;
+    await post("notes/edit", { id: n.id, text }); paintNotes();
+  });
+}
+
+/* ---- collections ---- */
+async function showCollections() {
+  const cols = await get("collections", SCOPE ? { project: SCOPE } : null);
+  main.innerHTML = `<div class="bar"><input id="newc" placeholder="מאגר חדש, למשל: פירושי תלמוד">
+      <button class="btn pri" id="addc">צור מאגר</button><span class="stat">${num(cols.length)} מאגרים</span></div>
+    ${cols.length ? `<div class="cols">${cols.map(c => `
+      <div class="col" data-id="${c.id}"><div class="cv">${c.thumb ? `<img loading="lazy" src="${esc(c.thumb)}" alt="">` : ic("bookmark")}</div>
+        <div class="cb"><div class="cn">${esc(c.name)}</div><div class="cc">${num(c.n)} פריטים</div></div></div>`).join("")}</div>`
+      : `<div class="none">עוד אין מאגרים. בצופה: הכפתור "הוסף למאגר" על כתב יד, או לחיצה ימנית על תמונה.</div>`}`;
+  main.querySelectorAll(".col").forEach(el => el.onclick = () => location.hash = "collections/" + el.dataset.id);
+  const add = async () => {
+    const name = document.getElementById("newc").value.trim();
+    if (!name) return;
+    const r = await post("collections/add", SCOPE ? { name, project: SCOPE } : { name });
+    if (r.error) return alert(r.error);
+    showCollections();
+  };
+  document.getElementById("addc").onclick = add;
+  document.getElementById("newc").onkeydown = e => { if (e.key === "Enter") add(); };
+}
+/* Several items at once: mark them, then move / copy them to another
+   collection or take them out of this one. */
+const PICKS = new Set();
+let pickOf = null;
+const mkey = m => m.project + "\u0000" + m.key + "\u0000" + m.page;
+function wirePicks(c, id) {
+  if (pickOf !== id) { PICKS.clear(); pickOf = id; }
+  const bar = document.getElementById("mbulk");
+  if (!bar) return;
+  const chosen = () => c.items.filter(m => PICKS.has(mkey(m)));
+  let last = null;
+  const paint = () => {
+    const n = PICKS.size, all = n === c.items.length;
+    bar.className = "mbulk" + (n ? " on" : "");
+    bar.innerHTML = `<label><input type="checkbox" id="pall"${all ? " checked" : ""}> הכל</label>` + (n ? `
+      <b>${num(n)} נבחרו</b>
+      <button class="btn pri" data-a="move">העבר למאגר…</button>
+      <button class="btn" data-a="copy">${ic("copy")}<span>העתק למאגר…</span></button>
+      <button class="btn" data-a="rm">${ic("x")}<span>הסר מהמאגר</span></button>
+      <button class="lnk" data-a="clear">נקה בחירה</button>`
+      : `<span class="muted">סמן פריטים כדי להעביר, להעתיק או להסיר כמה יחד</span>`);
+    main.querySelectorAll(".mem").forEach(el => {
+      const on = PICKS.has(mkey(c.items[+el.dataset.k]));
+      el.classList.toggle("picked", on); el.querySelector(".pick").checked = on;
+    });
+    document.getElementById("pall").onchange = e => {
+      c.items.forEach(m => e.target.checked ? PICKS.add(mkey(m)) : PICKS.delete(mkey(m))); paint();
+    };
+    bar.querySelectorAll("[data-a]").forEach(b => b.onclick = () => act[b.dataset.a]());
+  };
+  const items = () => chosen().map(m => ({ project: m.project, key: m.key, page: m.page }));
+  const act = {
+    clear: () => { PICKS.clear(); paint(); },
+    rm: async () => {
+      if (!confirm(`להסיר ${num(PICKS.size)} פריטים מהמאגר "${c.name}"? ההערות עליהם לא יימחקו.`)) return;
+      await post("members/delete_many", { collection_id: id, items: items() });
+      PICKS.clear(); showCollection(id);
+    },
+    move: () => chooseCollection(c, `העברת ${num(PICKS.size)} פריטים מ"${c.name}" אל:`, async to => {
+      const r = await post("members/move", { from: id, ...to, project: c.project || SCOPE || undefined, items: items() });
+      if (r.error) return alert(r.error);
+      PICKS.clear(); showCollection(id); flash(`${num(r.moved)} הועברו אל "${r.name}"`);
+    }),
+    copy: () => chooseCollection(c, `העתקת ${num(PICKS.size)} פריטים אל:`, async to => {
+      const r = await post("members/move", { from: id, ...to, copy: true, project: c.project || SCOPE || undefined, items: items() });
+      if (r.error) return alert(r.error);
+      PICKS.clear(); paint(); flash(`${num(r.moved)} הועתקו אל "${r.name}"`);
+    }),
+  };
+  main.querySelectorAll(".mem .pick").forEach(b => b.onclick = e => {
+    const el = b.closest(".mem"), k = +el.dataset.k;
+    const range = e.shiftKey && last != null ? [Math.min(last, k), Math.max(last, k)] : [k, k];
+    for (let i = range[0]; i <= range[1]; i++) b.checked ? PICKS.add(mkey(c.items[i])) : PICKS.delete(mkey(c.items[i]));
+    last = k; paint();
+  });
+  paint();
+}
+/* A collection to move to: the others of the same project, or a new one. */
+async function chooseCollection(c, title, done) {
+  const proj = c.project || SCOPE;
+  const cols = (await get("collections", proj ? { project: proj } : null)).filter(x => x.id !== c.id);
+  const d = document.getElementById("pickc");
+  document.getElementById("pct").textContent = title;
+  document.getElementById("pcl").innerHTML = cols.length ? cols.map(x =>
+    `<button class="btn" data-cid="${x.id}">${ic("bookmark")}<span>${esc(x.name)}</span> <small class="muted">${num(x.n)}</small></button>`).join("")
+    : '<span class="muted">אין מאגר אחר. צור אחד:</span>';
+  const nw = document.getElementById("pcnew"); nw.value = "";
+  d.showModal(); (cols.length ? d.querySelector("[data-cid]") : nw).focus();
+  document.getElementById("pcl").onclick = e => {
+    const b = e.target.closest("[data-cid]"); if (b) { d.close(); done({ to: +b.dataset.cid }); }
+  };
+  const create = () => { const name = nw.value.trim(); if (!name) return nw.focus(); d.close(); done({ name }); };
+  document.getElementById("pcadd").onclick = create;
+  nw.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); create(); } };
+  document.getElementById("pcx").onclick = () => d.close();
+}
+function flash(msg) {
+  const t = Object.assign(document.createElement("div"), { textContent: msg });
+  t.style.cssText = "position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:var(--accent2);color:#fff;padding:8px 18px;border-radius:99px;font-size:13.5px;z-index:50";
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2400);
+}
+async function showCollection(id) {
+  const c = await get("collection", SCOPE ? { id, project: SCOPE } : { id });
+  if (c.error) { main.innerHTML = '<div class="none">המאגר לא נמצא. <a href="#collections">לכל המאגרים</a></div>'; return; }
+  main.innerHTML = `<div class="colhead"><a class="btn" href="#collections">${ic("prev")}<span>כל המאגרים</span></a>
+      <h2>${esc(c.name)}</h2><span class="stat">${num(c.items.length)} פריטים</span>
+      <span style="margin-inline-start:auto;display:flex;gap:8px">
+        <button class="btn" id="ren">שינוי שם</button><button class="btn" id="delc">מחיקת המאגר</button></span></div>
+    ${c.items.length ? `<div class="mbulk" id="mbulk"></div><div class="grid">${c.items.map((m, k) => `
+      <div class="mem${PICKS.has(mkey(m)) ? " picked" : ""}" data-k="${k}">
+        <input type="checkbox" class="pick" aria-label="סמן"${PICKS.has(mkey(m)) ? " checked" : ""}><a class="cv" href="${openURL(m.project, m.key, m.page)}">${m.thumb ? `<img loading="lazy" src="${esc(m.thumb)}" alt="">` : ic("filex")}</a>
+        <div class="mb"><b><a href="${openURL(m.project, m.key, m.page)}">${esc(m.title || m.key)}</a></b>
+          <span class="muted">${projTag(m.project)}${m.page ? "תמונה " + esc(m.page_label || m.page) : "כתב היד כולו"}</span>
+          ${m.sub ? `<span class="muted">${esc(m.sub)}</span>` : ""}
+          ${m.notes ? `<span class="muted">${num(m.notes)} הערות</span>` : ""}
+          <div class="ma"><span class="muted">${day(m.added)}</span><button class="lnk" data-rm="${k}">הסר</button></div></div></div>`).join("")}</div>`
+      : '<div class="none">המאגר ריק.</div>'}`;
+  wirePicks(c, id);
+  document.getElementById("ren").onclick = async () => {
+    const name = prompt("שם חדש למאגר:", c.name);
+    if (!name) return;
+    const r = await post("collections/rename", { id, name });
+    if (r.error) alert(r.error); else showCollection(id);
+  };
+  document.getElementById("delc").onclick = async () => {
+    if (!confirm(`למחוק את המאגר "${c.name}"? הפריטים עצמם וההערות עליהם לא יימחקו.`)) return;
+    await post("collections/delete", { id }); location.hash = "collections";
+  };
+  main.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
+    const m = c.items[+b.dataset.rm];
+    await post("members/delete", { collection_id: id, project: m.project, key: m.key, page: m.page });
+    showCollection(id);
+  });
+}
+route();
+</script>
+</body>
+</html>

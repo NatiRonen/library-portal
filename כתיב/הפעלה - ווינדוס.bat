@@ -1,0 +1,50 @@
+@echo off
+setlocal EnableExtensions
+rem Start - double-click to open this collection in the browser.
+rem Closing this window stops it. Runs the setup by itself the first time.
+rem No Hebrew is written in this file on purpose (see the setup file).
+chcp 65001 >nul
+cd /d "%~dp0"
+set "ID=ktiv"
+set "PORT=8780"
+set "URL=http://127.0.0.1:%PORT%/p/%ID%/"
+
+set "PORTAL="
+for /d %%D in ("%~dp0*") do if exist "%%~D\project.json" for /d %%P in ("%%~D\*") do if exist "%%~P\hub.py" set "PORTAL=%%~P"
+if not defined PORTAL (
+  echo The system folder was not found next to this file.
+  echo Keep this file inside the collection folder.
+  pause
+  exit /b 1
+)
+
+rem Already open, from this folder or another one? Just show this collection.
+curl -s -o nul --max-time 2 "http://127.0.0.1:%PORT%/api/projects" >nul 2>&1 && (
+  echo Already open.
+  start "" "%URL%"
+  exit /b 0
+)
+
+call "%PORTAL%\python-win.cmd" find
+if not defined PY (
+  echo First run on this computer - installing Python...
+  call "%PORTAL%\python-win.cmd" install
+)
+if not defined PY (
+  echo.
+  echo Python could not be set up. Check the internet connection and try again.
+  pause
+  exit /b 1
+)
+
+echo Opening... the first start can take up to a minute.
+echo The program opens in its own window. Closing that window stops it.
+echo.
+rem Its own window (pywebview, or Edge as an app window); exit code 3 means
+rem neither is available, and the browser is used as before.
+%PY% "%PORTAL%\desktop.py" --port %PORT% --start %ID% --open-project %ID%
+if not errorlevel 1 exit /b 0
+if errorlevel 3 if not errorlevel 4 %PY% "%PORTAL%\hub.py" --port %PORT% --start %ID% --open-project %ID% --open
+echo.
+echo The program stopped.
+pause

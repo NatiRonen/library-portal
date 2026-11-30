@@ -1,0 +1,16 @@
+{
+  "id": "genizah",
+  "name": "הגניזה",
+  "subtitle": "גניזת קהיר וספריית נחום — פרידברג",
+  "description": "קטעי הגניזה וספריית נחום: חיפוש בקטלוג, צילומים מקומיים, תעתיקים וביבליוגרפיה.",
+  "adapter": "genizah",
+  "accent": "#2f6f6b",
+  "order": 2,
+  "port": 8779,
+  "data": ["../נתונים"],
+  "server": {
+    "cwd": "שרת",
+    "cmd": ["python", "fgp.py", "serve", "--db", "fgp.sqlite", "-o", "{data}",
+            "--port", "{port}", "--readonly"]
+  }
+}

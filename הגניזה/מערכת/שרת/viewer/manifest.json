@@ -1,0 +1,15 @@
+{
+  "name": "פורטל הגניזה — Friedberg",
+  "short_name": "פורטל הגניזה",
+  "description": "גניזת קהיר וספריית נחום — אוסף מקומי",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#16140f",
+  "theme_color": "#16140f",
+  "dir": "rtl",
+  "lang": "he",
+  "icons": [
+    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+  ]
+}

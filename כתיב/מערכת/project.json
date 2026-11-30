@@ -1,0 +1,16 @@
+{
+  "id": "ktiv",
+  "name": "כתיב",
+  "subtitle": "כתבי יד עבריים — הספרייה הלאומית",
+  "description": "קטלוג כתבי היד של מפעל כתיב: חיפוש, קובצי PDF של כתבי היד, וצפייה בצילומים המקוריים מהשרת של הספרייה.",
+  "adapter": "ktiv",
+  "accent": "#8a5a2b",
+  "order": 1,
+  "port": 8778,
+  "data": ["../נתונים"],
+  "server": {
+    "cwd": "שרת",
+    "cmd": ["python", "ktiv.py", "serve", "-o", "{data}", "--db", "{data}/ktiv.sqlite",
+            "--port", "{port}", "--readonly", "--state-dir", "{state}"]
+  }
+}
