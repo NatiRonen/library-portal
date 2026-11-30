@@ -21,7 +21,8 @@ function Done($msg) { Write-Host ''; Write-Host $msg; [void][System.Windows.Form
 
 # A collection folder's system folder: the subfolder holding project.json.
 function SystemDir($folder) {
-  Get-ChildItem -LiteralPath $folder -Directory -ErrorAction SilentlyContinue |
+  # -Force: the system folder is hidden.
+  Get-ChildItem -LiteralPath $folder -Directory -Force -ErrorAction SilentlyContinue |
     Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'project.json') } |
     Select-Object -First 1
 }
@@ -142,6 +143,10 @@ try {
         $rel = $web.Substring($from.FullName.Length)
         Copy-Tree $web ($f.FullName + $rel) -Mirror
       }
+      # robocopy copies folder attributes: hide the system folder again, so
+      # it is not deleted or moved by accident.
+      $s = Get-Item -LiteralPath $sys.FullName -Force
+      $s.Attributes = $s.Attributes -bor [IO.FileAttributes]::Hidden
       $n++
     }
     # Run from the drive root: also its launchers and read-me.

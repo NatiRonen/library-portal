@@ -40,7 +40,7 @@ function row(r) {
 
 export default {
   placeholder: "כותר, מחבר, מדף, נושא, מקום, מספר מערכת…",
-  per: 300,
+  per: 100,
   debounce: 220,
 
   filters: [
@@ -48,8 +48,10 @@ export default {
       options: [["", "כל הקבוצות"], ["A", "קבוצה A"], ["B", "קבוצה B"], ["C", "קבוצה C"]] },
     { id: "digital", label: "סריקה", value: "1",
       options: [["1", "סרוקים בלבד"], ["", "סרוקים ולא סרוקים"], ["0", "לא סרוקים בלבד"]] },
-    { id: "haspdf", label: "PDF", value: "",
-      options: [["", "עם PDF ובלי"], ["1", "יש PDF"]] },
+    // PDF-only by default: that is what a reader can actually open, and the
+    // shorter list answers faster. "הכל" widens it to the whole catalogue.
+    { id: "haspdf", label: "PDF", value: "1",
+      options: [["1", "רק עם PDF"], ["", "הכל (עם PDF ובלי)"], ["0", "רק בלי PDF"]] },
   ],
 
   async stats(ctx) {

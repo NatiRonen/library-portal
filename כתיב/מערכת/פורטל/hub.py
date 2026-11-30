@@ -135,6 +135,10 @@ def discover(root):
                           "cmd": cmd, "own": True}
         elif srv:
             p["problem"] = "תיקיית הנתונים של האוסף לא נמצאה"
+        # A folder copied off the drive it was prepared for (lock.py).
+        import lock
+        if lock.check(child) == "bad":
+            p["locked"] = True
         out.append(p)
     out.sort(key=lambda p: (p.get("order", 99), p["id"]))
     for p in out:
@@ -263,7 +267,16 @@ def stop_children():
                 pass
 
 
-def make_handler(projects, registry_path, user):
+LOCKED_PAGE = """<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+<title>העותק אינו מורשה</title><style>body{font-family:system-ui,sans-serif;background:#f6f4ef;
+color:#222;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+div{max-width:32em;padding:2em;text-align:center;line-height:1.6}h1{font-size:1.4em}</style>
+</head><body><div><h1>העותק הזה אינו מורשה</h1>
+<p>התוכנה הוכנה עבור כונן מסוים, והיא לא פועלת מעותק שהועבר לכונן או למחשב אחר.</p>
+<p>לקבלת עותק משלך יש לפנות למי שמסר לך את הכונן.</p></div></body></html>"""
+
+
+def make_handler(projects, registry_path, user, locked=False):
     by_id = {p["id"]: p for p in projects}
 
     def user_get(path, one):
@@ -408,6 +421,11 @@ def make_handler(projects, registry_path, user):
         def _route(self):
             u = urllib.parse.urlparse(self.path)
             path = urllib.parse.unquote(u.path)
+            if locked and not path.startswith("/web/"):
+                if path.startswith("/api/"):
+                    return self._send(403, '{"error":"locked copy"}')
+                return self._send(403, LOCKED_PAGE, "text/html; charset=utf-8",
+                                  {"Cache-Control": "no-store"})
             if path in ("/", "/index.html"):
                 return self._static("index.html")
             if path == "/api/projects":
@@ -461,7 +479,7 @@ def make_handler(projects, registry_path, user):
 
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
-            if u.path in USER_POST:
+            if u.path in USER_POST and not locked:
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     d = json.loads(self.rfile.read(n) or b"{}")
@@ -473,7 +491,7 @@ def make_handler(projects, registry_path, user):
             if u.path.startswith("/p/") and "/b/" in u.path:
                 pid = u.path[3:].split("/", 1)[0]
                 p = by_id.get(pid)
-                if p:
+                if p and not locked:
                     return self._proxy(p, u.path.split("/b/", 1)[1], u.query)
             n = int(self.headers.get("Content-Length") or 0)
             if n:
@@ -531,9 +549,17 @@ def main():
     if root:
         projects = discover(root)
         print(f"library portal — {len(projects)} projects found in {root}")
+        bad = [p["id"] for p in projects if p.get("locked")]
+        projects = [p for p in projects if not p.get("locked")]
+        if bad:
+            print(f"  not authorised on this drive (copied?): {', '.join(bad)}")
+        locked = bool(bad) and not projects
     else:
         projects = load_projects(args.projects or HERE / "projects.json")
         print(f"library portal — {len(projects)} projects")
+        locked = False
+    if locked:
+        print("  this copy is not authorised: serving only the notice page")
     if not args.no_start:
         atexit.register(stop_children)
         signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
@@ -547,7 +573,7 @@ def main():
     user = UserData(args.userdb)
     print(f"  your notes and collections: {args.userdb}")
     srv = ThreadingHTTPServer((args.host, args.port),
-                              make_handler(projects, args.projects, user))
+                              make_handler(projects, args.projects, user, locked))
     srv.daemon_threads = True
     url = f"http://127.0.0.1:{args.port}/"
     if args.open_project and any(p["id"] == args.open_project for p in projects):

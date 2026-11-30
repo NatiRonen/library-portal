@@ -104,6 +104,8 @@ main() {
     copy --delete "$from/מערכת/פורטל/web/" "$f/מערכת/פורטל/web/"
     # Everything else is added or replaced, never deleted (שרת holds databases).
     copy --exclude '*.app' --exclude 'web/' "$from/" "$f/"
+    # Kept hidden, so it is not deleted or moved by accident (build.sh).
+    chflags hidden "$f/מערכת" 2>/dev/null
     n=$((n + 1))
   done
   # Run from the drive root: also its launchers and the all-collections app.

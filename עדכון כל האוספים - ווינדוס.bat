@@ -9,8 +9,10 @@ set "TARGET=%~dp0"
 if "%TARGET:~-1%"=="\" set "TARGET=%TARGET:~0,-1%"
 
 set "UPD="
-for /d %%D in ("%~dp0*") do if exist "%%~D\project.json" for /d %%P in ("%%~D\*") do if exist "%%~P\update.ps1" if not defined UPD set "UPD=%%~P\update.ps1"
-for /d %%C in ("%~dp0*") do for /d %%D in ("%%~C\*") do if exist "%%~D\project.json" for /d %%P in ("%%~D\*") do if exist "%%~P\update.ps1" if not defined UPD set "UPD=%%~P\update.ps1"
+rem The system folder is hidden, and "for /d" skips hidden folders: they are
+rem listed with "dir /a:d" instead.
+for /f "delims=" %%D in ('dir /b /a:d "%~dp0" 2^>nul') do if exist "%~dp0%%D\project.json" for /d %%P in ("%~dp0%%D\*") do if exist "%%~P\update.ps1" if not defined UPD set "UPD=%%~P\update.ps1"
+for /d %%C in ("%~dp0*") do for /f "delims=" %%D in ('dir /b /a:d "%%~C" 2^>nul') do if exist "%%~C\%%D\project.json" for /d %%P in ("%%~C\%%D\*") do if exist "%%~P\update.ps1" if not defined UPD set "UPD=%%~P\update.ps1"
 if not defined UPD (
   echo The system folder was not found next to this file.
   pause

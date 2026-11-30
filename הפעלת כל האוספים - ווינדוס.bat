@@ -11,7 +11,9 @@ set "PORT=8780"
 set "URL=http://127.0.0.1:%PORT%/"
 
 set "PORTAL="
-for /d %%C in ("%~dp0*") do for /d %%D in ("%%~C\*") do if exist "%%~D\project.json" for /d %%P in ("%%~D\*") do if exist "%%~P\hub.py" if not defined PORTAL set "PORTAL=%%~P"
+rem The system folder is hidden, and "for /d" skips hidden folders: they are
+rem listed with "dir /a:d" instead.
+for /d %%C in ("%~dp0*") do for /f "delims=" %%D in ('dir /b /a:d "%%~C" 2^>nul') do if exist "%%~C\%%D\project.json" for /d %%P in ("%%~C\%%D\*") do if exist "%%~P\hub.py" if not defined PORTAL set "PORTAL=%%~P"
 if not defined PORTAL (
   echo No collection folders were found next to this file.
   pause

@@ -164,15 +164,28 @@ def register_pdfs_fast(store, pdf_root, index_path):
     """
     index_path = pathlib.Path(index_path)
     n = 0
+    current = False
     if index_path.exists():
         try:
             c = sqlite3.connect(str(index_path))
             n = c.execute("SELECT COUNT(*) FROM pdf_files").fetchone()[0]
+            # A read-only corpus (the delivered drive) does not change, so an
+            # index built after its database was written is already right.
+            # Rebuilding it anyway read 410,000 rows off the USB hard disk for
+            # ~50 s on every start, and the reader's first search, queued
+            # behind it on the same disk, took 20-70 s.
+            current = (store.readonly and _has_side(c, "main") and
+                       _has_table(c, "side_rec", "main") and
+                       _has_table(c, "side_fts", "main") and
+                       _has_scan(c, "main") and
+                       index_path.stat().st_mtime > os.path.getmtime(store.path))
             c.close()
-        except sqlite3.Error:
+        except (sqlite3.Error, OSError):
             n = 0
     if not n:
         return register_pdfs(store, pdf_root, index_path)
+    if current:
+        return n
 
     def refresh():
         tmp = index_path.with_suffix(".new.sqlite")
@@ -216,7 +229,11 @@ def register_pdfs(store, pdf_root, index_path):
     index_path.parent.mkdir(parents=True, exist_ok=True)
     idx = sqlite3.connect(str(index_path), isolation_level=None)
     idx.execute("DROP TABLE IF EXISTS pdf_files")
-    idx.execute("CREATE TABLE pdf_files (doc_id TEXT PRIMARY KEY, path TEXT)")
+    # scan: the PDF holds the manuscript's scans, not only the catalogue
+    # cover page that a record without images gets (pdfs.pages counts the
+    # image pages; 0 is cover only). "Only with PDF" means a scan PDF.
+    idx.execute("CREATE TABLE pdf_files (doc_id TEXT PRIMARY KEY, path TEXT,"
+                " scan INTEGER)")
 
     c = store.connect()
     rows = []
@@ -224,10 +241,16 @@ def register_pdfs(store, pdf_root, index_path):
     # drive, and stat-ing 400,000 files over USB held the first start for
     # minutes; trust the record there. A file is still checked when opened.
     check = DATA_ROOT is None
-    for r in c.execute("SELECT doc_id, path FROM pdfs WHERE path IS NOT NULL"):
-        found = resolve_pdf(r["path"], check)
+    try:
+        recorded = c.execute("SELECT doc_id, path, pages FROM pdfs"
+                             " WHERE path IS NOT NULL").fetchall()
+    except sqlite3.OperationalError:       # pdfs from before the pages column
+        recorded = [(d, p_, None) for d, p_ in c.execute(
+            "SELECT doc_id, path FROM pdfs WHERE path IS NOT NULL")]
+    for doc_id, path, pages in recorded:
+        found = resolve_pdf(path, check)
         if found:
-            rows.append((r["doc_id"], found))
+            rows.append((doc_id, found, 1 if pages is None or pages > 0 else 0))
 
     if not rows:
         # Nothing recorded (PDFs built by an older version, or copied in by
@@ -246,15 +269,186 @@ def register_pdfs(store, pdf_root, index_path):
             ident = pdfbuild.safe_name(r).removesuffix(".pdf").split(" - ")[0]
             hit = found.get(ident)
             if hit:
-                rows.append((r["doc_id"], hit))
+                rows.append((r["doc_id"], hit, 1))        # not known: trust it
     if not rows:
         idx.close()
         return 0
     idx.execute("BEGIN")
-    idx.executemany("INSERT OR REPLACE INTO pdf_files VALUES (?,?)", rows)
+    idx.executemany("INSERT OR REPLACE INTO pdf_files VALUES (?,?,?)", rows)
     idx.execute("COMMIT")
+    if store.readonly:
+        _copy_side(c, idx)
+        _copy_records(c, idx)
+        _copy_fts(index_file(pathlib.Path(pdf_root).parent), idx)
     idx.close()
     return len(rows)
+
+
+# Local copies of the small per-record tables the result list joins, kept in
+# the pdf index file. Only for a read-only corpus -- the delivered drive, whose
+# database never changes. There every row of the list cost a lookup in
+# `manifests` and in `shards` (index, then table: about five seeks a row), and
+# the drive is a USB hard disk: 300 rows took 15-20 s cold. Read once, in
+# order, they come to a few MB on the local disk.
+SIDE = (("side_pages", "manifests", "page_count"),
+        ("side_shards", "shards", "shard"),
+        ("side_noimg", "no_nli_images", "reason"))
+
+
+def _copy_side(src, idx):
+    for name, table, col in SIDE:
+        idx.execute(f"DROP TABLE IF EXISTS {name}")
+        idx.execute(f"CREATE TABLE {name} (doc_id TEXT PRIMARY KEY, v) WITHOUT ROWID")
+        try:
+            rows = src.execute(f"SELECT doc_id, {col} FROM {table}").fetchall()
+        except sqlite3.OperationalError:       # an older corpus without it
+            rows = []
+        idx.execute("BEGIN")
+        idx.executemany(f"INSERT OR REPLACE INTO {name} VALUES (?,?)",
+                        [tuple(r) for r in rows])
+        idx.execute("COMMIT")
+
+
+def _copy_records(src, idx):
+    """side_rec: rowid, doc_id, is_digital, grp and holder of every record,
+    read from the drive's own indexes (sequential, ~35 s cold) rather than
+    from the 6 GB table. Lets a "with/without PDF" filter be answered on the
+    local disk: joined on the drive it needed r.doc_id from the table row of
+    every record it passed, and a rare combination (group C + PDF) walked
+    all 485,000 of them -- four minutes on the USB hard disk."""
+    idx.execute("DROP TABLE IF EXISTS side_rec")
+    try:
+        rec = {rid: [doc, None, None, None] for rid, doc in src.execute(
+            "SELECT rowid, doc_id FROM records INDEXED BY sqlite_autoindex_records_1")}
+        for rid, v in src.execute(
+                "SELECT rowid, is_digital FROM records INDEXED BY idx_rec_digital"):
+            rec[rid][1] = v
+        for rid, v in src.execute(
+                "SELECT rowid, holder FROM records INDEXED BY idx_rec_holder"):
+            rec[rid][3] = v
+        gidx = next(n for (n,) in src.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='records'"
+            " AND name IN ('records_grp', 'idx_rec_grp') ORDER BY name DESC"))
+        for g in GROUP_SQL:
+            for (rid,) in src.execute(
+                    f"SELECT rowid FROM records INDEXED BY {gidx} WHERE grp=?", (g,)):
+                rec[rid][2] = g
+    except (sqlite3.OperationalError, StopIteration, KeyError):
+        return                                 # an older corpus: no side_rec
+    idx.execute("CREATE TABLE side_rec (rid INTEGER PRIMARY KEY, doc_id TEXT,"
+                " is_digital INTEGER, grp TEXT, holder TEXT)")
+    idx.execute("BEGIN")
+    idx.executemany("INSERT INTO side_rec VALUES (?,?,?,?,?)",
+                    ((rid, *v) for rid, v in rec.items()))
+    idx.execute("CREATE UNIQUE INDEX side_rec_doc ON side_rec(doc_id)")
+    idx.execute("COMMIT")
+
+
+def _copy_fts(search_path, idx):
+    """side_fts: full-text rowid -> doc_id. A match costs nothing to find,
+    but its doc_id sits in the wide row of search_content, one random read
+    per match on the drive: 8,000 matches took 15 s cold, 375,000 rowids
+    alone 0.5 s. Read here once, in order."""
+    idx.execute("DROP TABLE IF EXISTS side_fts")
+    try:
+        src = sqlite3.connect("file:" + urllib.parse.quote(str(search_path)) +
+                              "?immutable=1", uri=True)
+        rows = src.execute("SELECT id, c0 FROM search_content").fetchall()
+        src.close()
+    except sqlite3.Error:
+        return
+    idx.execute("CREATE TABLE side_fts (id INTEGER PRIMARY KEY, doc_id TEXT)")
+    idx.execute("BEGIN")
+    idx.executemany("INSERT INTO side_fts VALUES (?,?)", rows)
+    idx.execute("COMMIT")
+
+
+def _side_pdf_search(c, store, q, group, holder, digital, has_pdf, shard,
+                     limit, offset, doc_ids, holder_exact, **kw):
+    """A with/without-PDF list answered from the local side tables, or None
+    when it does not apply. Same rows in the same order as the query on the
+    drive: that one walks records by the index of its filter -- rowid order
+    -- or, with no filter, by the doc_id index."""
+    if (has_pdf is None and not q) or holder or shard or doc_ids is not None:
+        return None
+    if q and not (_has_table(c, "search", "sx") and _has_table(c, "side_fts")):
+        return None
+    if not _has_table(c, "side_rec"):
+        return None
+    if has_pdf is True and _pdfs_are_few(c):
+        return None                # the drive's own plan is fast then
+    where, params = [], []
+    if digital is not None:
+        where.append("s.is_digital = ?"); params.append(1 if digital else 0)
+    if group in GROUP_SQL:
+        where.append("s.grp = ?"); params.append(group)
+    if holder_exact:
+        where.append("s.holder = ?"); params.append(holder_exact)
+    if has_pdf is not None:
+        where.append(_pdf_cond(c, has_pdf))
+    pdf_join = ("" if has_pdf is None else
+                ("JOIN" if has_pdf else "LEFT JOIN") +
+                " px.pdf_files f ON f.doc_id = s.doc_id ")
+    if q:
+        # A keyword search walks the full-text index and joins each match;
+        # the drive's version reads a records row per match to do it (48 s
+        # cold for "קבלה" + PDF). Same walk, joined on the local tables.
+        match = _fts_query(q)
+        if not match:
+            return {"total": 0, "capped": False, "rows": []}
+        where.insert(0, "t.search MATCH ?"); params.insert(0, match)
+        sql = ("FROM sx.search t JOIN px.side_fts m ON m.id = t.rowid "
+               "JOIN px.side_rec s ON s.doc_id = m.doc_id " + pdf_join +
+               "WHERE " + " AND ".join(where))
+        order = None                      # the full-text index's own order
+    else:
+        sql = "FROM px.side_rec s " + pdf_join + "WHERE " + " AND ".join(where)
+        # With no other filter the drive's "with PDF" query scans the doc_id
+        # index; "without PDF" scans the table itself, in rowid order.
+        order = "s.doc_id" if len(where) == 1 and has_pdf else "s.rid"
+    total = c.execute(f"SELECT COUNT(*) FROM (SELECT 1 {sql} LIMIT 20001)",
+                      params).fetchone()[0]
+    ids = [r[0] for r in c.execute(
+        f"SELECT s.doc_id {sql} {'ORDER BY ' + order if order else ''} LIMIT ? OFFSET ?",
+        params + [int(limit), int(offset)])]
+    page = search(store, doc_ids=ids, limit=len(ids) or 1, **kw) if ids else {"rows": []}
+    at = {d: i for i, d in enumerate(ids)}
+    rows = sorted(page["rows"], key=lambda r: at[r["doc_id"]])
+    return {"total": min(total, 20000), "capped": total > 20000, "rows": rows}
+
+
+def _has_table(conn, name, schema="px"):
+    try:
+        return conn.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE "
+                            "type='table' AND name=?", (name,)).fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def _has_scan(conn, schema="px"):
+    try:
+        return any(r[1] == "scan" for r in
+                   conn.execute(f"PRAGMA {schema}.table_info(pdf_files)"))
+    except sqlite3.OperationalError:
+        return False
+
+
+def _pdf_cond(conn, has_pdf):
+    """The "with / without PDF" test. With means a PDF of the scans; a PDF
+    that is only the catalogue cover counts as without. An index built
+    before the scan column falls back to any PDF until it is rebuilt."""
+    if _has_scan(conn):
+        return ("(f.path IS NOT NULL AND f.scan = 1)" if has_pdf
+                else "(f.path IS NULL OR f.scan = 0)")
+    return "f.path IS NOT NULL" if has_pdf else "f.path IS NULL"
+
+
+def _has_side(conn, schema="px"):
+    try:
+        return conn.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE "
+                            "type='table' AND name='side_noimg'").fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
 
 
 def _attach(conn, pdf_path, search_path):
@@ -296,6 +490,87 @@ _COUNTS_LOCK = threading.Lock()
 COUNT_TTL = 120
 
 
+_PDF_RATIO = {}
+
+
+def _pdfs_are_few(c):
+    """True when under a fifth of the records have a PDF. Decides which side a
+    PDF-only search walks first (see search). Cached per pdf_index file and
+    mtime: the harvest rewrites the index as it builds PDFs."""
+    try:
+        path = next(r[2] for r in c.execute("PRAGMA database_list") if r[1] == "px")
+        key = (path, os.path.getmtime(path))
+    except (StopIteration, OSError):
+        key = None
+    if key in _PDF_RATIO:
+        return _PDF_RATIO[key]
+    pdfs = c.execute("SELECT COUNT(*) FROM px.pdf_files").fetchone()[0]
+    # A real count, not MAX(rowid): upserts push rowids up, and by 2026-11-30
+    # MAX(rowid) was 3.5 million against 485,000 records -- so with 410,000
+    # PDFs this still said "few" and every PDF-only search took the slow
+    # side (20 s cold here, minutes on the delivery drive). COUNT(*) is
+    # answered from the smallest index, once per index file.
+    recs = c.execute("SELECT COUNT(*) FROM records").fetchone()[0] or 0
+    few = pdfs * 5 < recs
+    if key:
+        _PDF_RATIO.clear()
+        _PDF_RATIO[key] = few
+    return few
+
+
+# Totals kept across restarts, for a read-only corpus only (the delivered
+# drive), whose answers never change. The "PDFs only" total reads ~24,000 rows
+# of the 6 GB records table to find its 20,000, which on the USB hard disk is
+# 20 s cold -- paid on every start before this, now once per computer. Keyed
+# by the database's size and mtime, so a re-copied database starts afresh.
+_SAVED = {}
+
+
+def _counts_file(index_path):
+    return pathlib.Path(index_path).parent / "counts.json"
+
+
+def _saved_counts(store, index_path):
+    f = _counts_file(index_path)
+    try:
+        st = os.stat(store.path)
+        stamp = f"{st.st_size}:{int(st.st_mtime)}"
+    except OSError:
+        return None, {}
+    with _COUNTS_LOCK:
+        if _SAVED.get("file") != str(f) or _SAVED.get("stamp") != stamp:
+            try:
+                d = json.loads(f.read_text())
+                counts = d["counts"] if d.get("stamp") == stamp else {}
+            except (OSError, ValueError, KeyError):
+                counts = {}
+            _SAVED.update(file=str(f), stamp=stamp, counts=counts)
+        return stamp, _SAVED["counts"]
+
+
+def _saved_count(store, index_path, key):
+    _, counts = _saved_counts(store, index_path)
+    return counts.get(json.dumps(key, ensure_ascii=False))
+
+
+def _save_count(store, index_path, key, total):
+    stamp, counts = _saved_counts(store, index_path)
+    if stamp is None:
+        return
+    f = _counts_file(index_path)
+    with _COUNTS_LOCK:
+        counts[json.dumps(key, ensure_ascii=False)] = total
+        if len(counts) > 2000:
+            counts.clear()
+        try:
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"stamp": stamp, "counts": counts},
+                                      ensure_ascii=False))
+            os.replace(tmp, f)
+        except OSError:
+            pass
+
+
 def search(store, q="", group=None, holder=None, digital=None,
            has_pdf=None, shard=None, limit=100, offset=0, index_path=None,
            search_path=None, holder_exact=None, doc_ids=None):
@@ -303,14 +578,29 @@ def search(store, q="", group=None, holder=None, digital=None,
     t0 = time.time()
     c = store.connect()
     _attach(c, index_path, search_path)
+    if store.readonly:
+        fast = _side_pdf_search(
+            c, store, q, group, holder, digital, has_pdf, shard, limit, offset,
+            doc_ids, holder_exact, index_path=index_path, search_path=search_path)
+        if fast is not None:
+            fast["seconds"] = round(time.time() - t0, 2)
+            return fast
     # A database written before shards existed has no such table, and a LEFT
     # JOIN against it is a hard error rather than an empty column. The viewer
     # ships with corpora of both vintages.
-    has_shards = bool(c.execute(
+    side = _has_side(c)
+    has_shards = side or bool(c.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='shards'"
     ).fetchone())
-    join_shard = (" LEFT JOIN shards sh ON sh.doc_id = r.doc_id"
-                  if has_shards else "")
+    if side:
+        join_shard = " LEFT JOIN px.side_shards sh ON sh.doc_id = r.doc_id"
+        join_mf = "LEFT JOIN px.side_pages mf ON mf.doc_id = r.doc_id "
+        mf_pages, sh_shard = "mf.v", "sh.v"
+    else:
+        join_shard = (" LEFT JOIN shards sh ON sh.doc_id = r.doc_id"
+                      if has_shards else "")
+        join_mf = "LEFT JOIN manifests mf ON mf.doc_id = r.doc_id "
+        mf_pages, sh_shard = "mf.page_count", "sh.shard"
     params = []
     if q:
         match = _fts_query(q)
@@ -319,14 +609,13 @@ def search(store, q="", group=None, holder=None, digital=None,
         base = ("FROM sx.search s JOIN records r ON r.doc_id = s.doc_id "
                 + ("JOIN" if has_pdf is True else "LEFT JOIN") +
                 " px.pdf_files f ON f.doc_id = r.doc_id "
-                "LEFT JOIN manifests mf ON mf.doc_id = r.doc_id "
-                + join_shard + " "
+                + join_mf + join_shard + " "
                 # FTS5 MATCH on a table in an ATTACHed schema must go through
                 # the alias as `s.search`; neither `s MATCH` nor
                 # `sx.search MATCH` resolves.
                 "WHERE s.search MATCH ?")
         params.append(match)
-    elif has_pdf is True:
+    elif has_pdf is True and _pdfs_are_few(c):
         # Only a few hundred records have a PDF against 485k in `records`, so
         # the planner's default — scan `records`, probe pdf_files per row —
         # spends 24 s to find them, and the LIMIT on the count cannot cut it
@@ -334,12 +623,19 @@ def search(store, q="", group=None, holder=None, digital=None,
         # "keep this join order" marker: driving from the small side instead
         # answers the same query in 0.02 s.
         base = ("FROM px.pdf_files f CROSS JOIN records r ON r.doc_id = f.doc_id "
-                "LEFT JOIN manifests mf ON mf.doc_id = r.doc_id "
-                + join_shard + " WHERE 1=1")
+                + join_mf + join_shard + " WHERE 1=1")
+    elif has_pdf is True:
+        # The opposite case, once most records have a PDF (410k of 485k by
+        # 2026-11-30): driving from pdf_files means one random read into the
+        # 6 GB records file per row, and the count reads 20,000 of them --
+        # over 200 s on the delivery drive. Walking `records` in its own order
+        # and probing the small pdf_files table finds 20,000 within the first
+        # ~24,000 rows. CROSS JOIN again pins that order.
+        base = ("FROM records r CROSS JOIN px.pdf_files f ON f.doc_id = r.doc_id "
+                + join_mf + join_shard + " WHERE 1=1")
     else:
         base = ("FROM records r LEFT JOIN px.pdf_files f ON f.doc_id = r.doc_id "
-                "LEFT JOIN manifests mf ON mf.doc_id = r.doc_id "
-                + join_shard + " WHERE 1=1")
+                + join_mf + join_shard + " WHERE 1=1")
 
     if doc_ids is not None:
         # Exact records, for the shelf-order neighbours: the same row shape
@@ -363,15 +659,15 @@ def search(store, q="", group=None, holder=None, digital=None,
         base += " AND r.is_digital = ?"
         params.append(1 if digital else 0)
     if has_pdf is True:
-        base += " AND f.path IS NOT NULL"
+        base += " AND " + _pdf_cond(c, True)
     elif has_pdf is False:
-        base += " AND f.path IS NULL"
+        base += " AND " + _pdf_cond(c, False)
     if shard and has_shards:
         # "none" means the unclaimed remainder -- what is still free to hand
         # to another machine, which is the number you need when sizing a
         # shard and the one that is hardest to work out by hand.
-        base += (" AND sh.shard IS NULL" if shard == "none"
-                 else " AND sh.shard = ?")
+        base += (f" AND {sh_shard} IS NULL" if shard == "none"
+                 else f" AND {sh_shard} = ?")
         if shard != "none":
             params.append(shard)
 
@@ -383,7 +679,11 @@ def search(store, q="", group=None, holder=None, digital=None,
     key = (base, tuple(params))
     with _COUNTS_LOCK:
         hit = _COUNTS.get(key)
-    if hit and time.time() - hit[1] < COUNT_TTL:
+    keep = store.readonly and index_path and doc_ids is None
+    saved = _saved_count(store, index_path, key) if keep else None
+    if saved is not None:
+        total = saved
+    elif hit and time.time() - hit[1] < COUNT_TTL:
         total = hit[0]
     else:
         total = c.execute(
@@ -393,6 +693,8 @@ def search(store, q="", group=None, holder=None, digital=None,
             if len(_COUNTS) > 500:
                 _COUNTS.clear()
             _COUNTS[key] = (total, time.time())
+        if keep:
+            _save_count(store, index_path, key, total)
     capped = total > COUNT_CAP
     if capped:
         total = COUNT_CAP
@@ -401,11 +703,15 @@ def search(store, q="", group=None, holder=None, digital=None,
     # Every column but `raw`: the compressed full record is the bulk of each
     # row, the list never shows it, and reading it for 100 rows scattered over
     # a 5.6 GB file was most of a cold search's time.
+    # harvested_at too: it is stored after `raw`, so reading it walks raw's
+    # overflow pages for every row -- 10x the reads of the columns before it,
+    # and the list never shows it. On the delivery drive (a USB hard disk)
+    # each of those reads is a seek.
     cols = ", ".join("r." + x[1] for x in c.execute("PRAGMA table_info(records)")
-                     if x[1] != "raw")
+                     if x[1] not in ("raw", "harvested_at"))
     rows = c.execute(
-        f"SELECT {cols}, f.path AS pdf_path, mf.page_count AS page_count"
-        f"{', sh.shard AS shard' if has_shards else ', NULL AS shard'} "
+        f"SELECT {cols}, f.path AS pdf_path, {mf_pages} AS page_count"
+        f"{', ' + sh_shard + ' AS shard' if has_shards else ', NULL AS shard'} "
         f"{base} LIMIT ? OFFSET ?",
         params + [int(limit), int(offset)]).fetchall()
 
@@ -428,7 +734,8 @@ def search(store, q="", group=None, holder=None, digital=None,
         ids = [o["doc_id"] for o in out]
         try:
             marked = {x["doc_id"]: x["reason"] for x in c.execute(
-                "SELECT doc_id, reason FROM no_nli_images WHERE doc_id IN "
+                ("SELECT doc_id, v AS reason FROM px.side_noimg" if side else
+                 "SELECT doc_id, reason FROM no_nli_images") + " WHERE doc_id IN "
                 f"({','.join('?' * len(ids))})", ids)}
         except sqlite3.OperationalError:
             marked = {}
@@ -498,7 +805,23 @@ _HOLDERS = {}
 _HOLDERS_LOCK = threading.Lock()
 
 
+HOLDERS_FILE = "holders.json"
+
+
 def _load_holders(store):
+    # A delivered copy never changes, and on a USB hard drive the GROUP BY
+    # below reads the whole 6 GB database — many minutes during which the
+    # catalogue showed only "טוען…". The list is saved beside the data once
+    # (write_holders_file) and read from there instead.
+    if DATA_ROOT is not None:
+        f = pathlib.Path(DATA_ROOT) / HOLDERS_FILE
+        try:
+            rows = json.loads(f.read_text(encoding="utf-8"))
+            _HOLDERS["v"] = (rows, float("inf"))     # never stale
+            _HOLDERS.pop("busy", None)
+            return
+        except (OSError, ValueError):
+            pass
     try:
         c = store.connect()
         rows = c.execute(
@@ -506,6 +829,12 @@ def _load_holders(store):
             "FROM records WHERE holder IS NOT NULL AND holder != '' "
             "GROUP BY holder").fetchall()
         _HOLDERS["v"] = ([dict(r) for r in rows], time.time())
+    except sqlite3.Error:
+        # Requests wait for the first load; leave them an empty list rather
+        # than waiting forever. Retried at the next refresh.
+        if "v" not in _HOLDERS:
+            _HOLDERS["v"] = ([], time.time())
+        raise
     finally:
         store.close()
         _HOLDERS.pop("busy", None)
