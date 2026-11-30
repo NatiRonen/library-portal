@@ -109,6 +109,11 @@ def discover(root):
         p = {k: v for k, v in m.items() if k not in ("server", "data", "port")}
         p["backend"] = f"http://127.0.0.1:{port}"
         p["folder"] = child.name
+        # Written by publish.sh; absent in a drive built by hand.
+        try:
+            p["version"] = (base / "version.txt").read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
         data = next((str((base / d).resolve()) for d in m.get("data", [])
                      if (base / d).is_dir()), None)
         srv = m.get("server")
@@ -136,6 +141,16 @@ def discover(root):
         u = urllib.parse.urlparse(p["backend"])
         p["_host"], p["_port"], p["_prefix"] = u.hostname, u.port or 80, ""
     return out
+
+
+def update_info():
+    """Where new versions are published (build.sh writes update-repo.txt next
+    to the portal), so the pages can say when a newer one exists."""
+    f = pathlib.Path(os.path.abspath(__file__)).parent / "update-repo.txt"
+    try:
+        return {"update_repo": f.read_text(encoding="utf-8").strip()}
+    except OSError:
+        return {}
 
 
 def is_up(p, timeout=1.5):
@@ -328,7 +343,7 @@ def make_handler(projects, registry_path, user):
             [t.join() for t in ts]
             for p in public:
                 p["up"] = ups.get(p["id"], False)
-            return self._send(200, json.dumps({"projects": public},
+            return self._send(200, json.dumps({"projects": public, **update_info()},
                                               ensure_ascii=False))
 
         def _proxy(self, p, rest, query):

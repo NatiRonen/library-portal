@@ -13,6 +13,7 @@
    this file never mentions a project by name. */
 
 import { ic, deco, label } from "/web/icons.js";
+import { showVersion } from "/web/version.js";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 deco();
 export const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
@@ -74,6 +75,7 @@ async function boot() {
   document.documentElement.style.setProperty("--pc", P.accent || "");
   $("#pname").textContent = P.name;
   $("#psub").textContent = P.subtitle || "";
+  showVersion($("#pver"), P.version, reg.update_repo, { short: true });
   $("#switch").innerHTML = reg.projects.filter(p => p.id !== PID)
     .map(p => `<a href="/p/${esc(p.id)}/">${esc(p.name)}</a>`).join("");
   A = (await import(`/web/adapters/${P.adapter || P.id}.js`)).default;

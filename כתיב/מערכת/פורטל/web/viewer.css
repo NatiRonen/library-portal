@@ -9,6 +9,9 @@ header{padding:12px 22px 12px;border-bottom:1px solid var(--line);background:var
 .brand{font-family:var(--serif);font-weight:500;font-size:22px;white-space:nowrap;line-height:1.2;
  padding-inline-start:16px;border-inline-start:1px solid var(--line)}
 .brand small{font-family:var(--sans);font-weight:400;color:var(--muted);font-size:13px;margin-inline-start:12px}
+.brand .pver{font-size:12px;color:var(--faint)}
+.brand .pver:empty{display:none}
+.ver-new{color:var(--warn)}
 .switch{display:flex;gap:2px;margin-inline-start:auto;align-items:center}
 .switch a{font-size:13px;padding:4px 8px;color:var(--muted);border-radius:4px;display:inline-flex;gap:6px;
  align-items:center;transition:color var(--ease),background-color var(--ease)}
