@@ -958,6 +958,27 @@ def _downloaded(store):
     return {h or "": (n, d or 0) for h, n, d in rows}
 
 
+def _local_record_counts(store):
+    """(records, digital) from the local pdf index's side_rec, or None.
+    The same two counts on the drive scan the 6 GB table: 30 s on a healthy
+    USB disk, minutes on a slow one, for the home screen's numbers. side_rec
+    holds every record of a read-only corpus, so it gives the same answer."""
+    if not store.readonly or not PDF_INDEX or not pathlib.Path(PDF_INDEX).exists():
+        return None
+    try:
+        idx = sqlite3.connect("file:" + urllib.parse.quote(str(PDF_INDEX)) + "?mode=ro",
+                              uri=True)
+        try:
+            if not _has_table(idx, "side_rec", "main"):
+                return None
+            return idx.execute("SELECT COUNT(*), COALESCE(SUM(is_digital = 1), 0)"
+                               " FROM side_rec").fetchone()
+        finally:
+            idx.close()
+    except sqlite3.Error:
+        return None
+
+
 def _with_downloaded(store, rows):
     try:
         got = _downloaded(store)
@@ -1985,9 +2006,13 @@ def serve(store, out_dir, viewer_dir, port=8778, host="127.0.0.1",
             if u.path == "/api/stats":
                 if DATA_ROOT is not None and "dl_total" not in _HOLDERS:
                     holders(store)   # the drive's list is quick: wait for it
-                c = store.connect()
-                st = {"records": c.execute("SELECT COUNT(*) n FROM records").fetchone()["n"],
-                      "digital": c.execute("SELECT COUNT(*) n FROM records WHERE is_digital=1").fetchone()["n"],
+                counts = _local_record_counts(store)
+                if counts is None:
+                    c = store.connect()
+                    counts = (c.execute("SELECT COUNT(*) n FROM records").fetchone()["n"],
+                              c.execute("SELECT COUNT(*) n FROM records WHERE is_digital=1").fetchone()["n"])
+                st = {"records": counts[0],
+                      "digital": counts[1],
                       "pdfs": n_pdf,
                       # scanned and its scan PDF is here; None until the
                       # library list has loaded once (it is computed there)

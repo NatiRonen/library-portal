@@ -15,8 +15,12 @@ The window comes from pywebview, which uses the system's own web view
 bundled. It is kept in the user's folder, one copy per Python version,
 beside the notes: pylib-<major>.<minor>. Where it is missing, Windows opens
 Edge (or Chrome) as an app window with its own profile, which behaves the
-same; a Mac without it exits with code 3 and the launcher falls back to the
-browser.
+same, and fetches it in the background for the next start; a Mac without it
+exits with code 3 and the launcher falls back to the browser.
+
+On Windows it also puts a shortcut with the portal's icon on the desktop and
+in the Start menu (see win_shortcuts). A program file of our own (.exe) is
+not an option: Smart App Control blocks unsigned programs outright.
 """
 import os
 import pathlib
@@ -63,20 +67,52 @@ def load_webview():
         return None
 
 
+PIP_PYZ = "https://bootstrap.pypa.io/pip/pip.pyz"
+
+
+def has_pip():
+    try:
+        import pip  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 def install_gui():
     """pip install pywebview into LIB. Uses a fresh pip from a temporary
-    folder: Apple's Python ships a pip too old to pick the right wheels."""
+    folder: Apple's Python ships a pip too old to pick the right wheels.
+    The private Python on Windows (the embeddable one) has no pip at all:
+    pip runs from its single-file download instead, and since that Python
+    cannot build a package in pip's isolated environment (proxy_tools comes
+    only as source), setuptools is fetched first and the build runs without
+    isolation."""
     if load_webview():
         print("pywebview: already installed")
         return 0
     with tempfile.TemporaryDirectory() as tmp:
-        pip = [sys.executable, "-m", "pip", "--disable-pip-version-check", "-q"]
         env = dict(os.environ)
-        if subprocess.call(pip + ["install", "--target", tmp, "pip"]) == 0:
-            env["PYTHONPATH"] = tmp
+        extra = []
+        if has_pip():
+            pip = [sys.executable, "-m", "pip", "--disable-pip-version-check", "-q"]
+            if subprocess.call(pip + ["install", "--target", tmp, "pip"]) == 0:
+                env["PYTHONPATH"] = tmp
+        else:
+            pyz = os.path.join(tmp, "pip.pyz")
+            try:
+                urllib.request.urlretrieve(PIP_PYZ, pyz)
+            except OSError as e:
+                print(f"pywebview: could not download pip ({e})")
+                return 1
+            pip = [sys.executable, pyz, "--disable-pip-version-check", "-q"]
+            build = os.path.join(tmp, "build")
+            if subprocess.call(pip + ["install", "--target", build, "setuptools", "wheel"]) != 0:
+                print("pywebview: install failed (setuptools)")
+                return 1
+            env["PYTHONPATH"] = build
+            extra = ["--no-build-isolation"]
         tmp_lib = LIB.with_name(LIB.name + ".new")
         shutil.rmtree(tmp_lib, ignore_errors=True)
-        rc = subprocess.call(pip + ["install", "--prefer-binary", "--target",
+        rc = subprocess.call(pip + ["install", "--prefer-binary"] + extra + ["--target",
                                     str(tmp_lib), "pywebview"], env=env)
     if rc != 0:
         shutil.rmtree(tmp_lib, ignore_errors=True)
@@ -219,14 +255,56 @@ def mac_fullscreen():
     WebKit.WKWebViewConfiguration = PortalWebViewConfiguration
 
 
+WIN_APP_ID = "LibraryPortal.Portal"
+ICON = HERE / "icon.ico"
+
+
+def win_identity():
+    """Its own button on the taskbar, with the portal's icon: without an app
+    id of its own the window is grouped under python.exe and shows its icon."""
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(WIN_APP_ID)
+    except Exception:
+        pass
+
+
+def win_fullscreen(win):
+    """WebView2 lets a page go full screen (the viewer's full-screen button
+    and its F key) only inside the window; make the window follow it."""
+    def hook():
+        try:
+            core = win.native.webview.CoreWebView2
+
+            def changed(sender, args):
+                if bool(sender.ContainsFullScreenElement) != bool(win.native.is_fullscreen):
+                    win.native.toggle_fullscreen()
+            core.ContainsFullScreenElementChanged += changed
+        except Exception as e:  # an older pywebview or WebView2: no full screen
+            print(f"full screen not available: {e}")
+
+    def loaded():
+        win.events.loaded -= loaded
+        try:
+            from System import Action
+            win.native.Invoke(Action(hook))
+        except Exception as e:
+            print(f"full screen not available: {e}")
+    win.events.loaded += loaded
+
+
 def run_webview(webview, portal):
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     if sys.platform == "darwin":
         mac_identity()
         mac_fullscreen()
+    elif os.name == "nt":
+        win_identity()
     win = webview.create_window(NAME, html=LOADING, width=1400, height=900,
                                 min_size=(800, 560), text_select=True, zoomable=True)
+    if os.name == "nt":
+        win_fullscreen(win)
 
     def boot():
         portal.start()
@@ -235,7 +313,7 @@ def run_webview(webview, portal):
             win.load_url(url)
         else:
             win.load_html(FAILED.format(log=LOG))
-    webview.start(boot, private_mode=False,
+    webview.start(boot, private_mode=False, icon=str(ICON) if ICON.is_file() else None,
                   storage_path=str(user_dir() / "webview"))
 
 
@@ -266,6 +344,106 @@ def run_app_browser(exe, portal):
     return 0
 
 
+SHORTCUTS_PS = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$name = '{name}'; $bat = '{bat}'; $icon = '{icon}'; $create = ${create}
+$target = Join-Path $env:SystemRoot 'System32\conhost.exe'
+# One pair of quotes only: conhost mangles cmd's usual ""path"" form.
+$cmdline = 'cmd.exe /c "' + $bat + '"'
+$sh = New-Object -ComObject WScript.Shell
+$app = New-Object -ComObject Shell.Application
+foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {{
+  try {{
+    if (-not $dir) {{ continue }}
+    $file = $name + '.lnk'
+    if (-not (Test-Path -LiteralPath (Join-Path $dir $file))) {{
+      if (-not $create) {{ continue }}
+      # WScript.Shell writes only plain-ASCII names: a temporary one, renamed.
+      $tmp = 'portal-' + [guid]::NewGuid().ToString('N') + '.lnk'
+      $l = $sh.CreateShortcut((Join-Path $dir $tmp)); $l.TargetPath = $target; $l.Save()
+      Rename-Item -LiteralPath (Join-Path $dir $tmp) -NewName $file
+    }}
+    # Shell.Application keeps Hebrew intact (WScript.Shell turns it into ?).
+    $link = $app.NameSpace($dir).ParseName($file).GetLink
+    $ic = ''; [void]$link.GetIconLocation([ref]$ic)
+    if ($link.Path -eq $target -and $link.Arguments -eq $cmdline -and $ic -eq $icon) {{ continue }}
+    $link.Path = $target; $link.Arguments = $cmdline
+    $link.WorkingDirectory = Split-Path -Parent $bat; $link.ShowCommand = 7
+    $link.SetIconLocation($icon, 0); $link.Save()
+    Write-Output "shortcut: $dir\$file"
+  }} catch {{ Write-Output "shortcut not written in ${{dir}}: $($_.Exception.Message)" }}
+}}
+"""
+
+
+def win_shortcuts(args):
+    """The portal on this computer's desktop and Start menu, with its icon -
+    what an installed program looks like. The shortcut runs the drive's start
+    .bat through the classic console (conhost), which this program hides at
+    once; started directly, a .bat may open in Windows Terminal, which cannot
+    be hidden. Made once per computer: one deleted by the user stays deleted,
+    and an existing one follows the drive when its letter changes."""
+    import base64
+    import json
+    root = arg_value(args, "--root")
+    pid = arg_value(args, "--start")
+    if root:
+        if root.endswith(":"):      # a drive root as the .bat passes it: D:
+            root += "\\"
+        name, bat = NAME, pathlib.Path(root) / "הפעלת כל האוספים - ווינדוס.bat"
+    elif pid:
+        folder = HERE.parent.parent
+        name, bat = folder.name, folder / "הפעלה - ווינדוס.bat"
+    else:
+        return
+    if not bat.is_file() or not ICON.is_file():
+        return
+    made = user_dir() / "shortcuts.json"
+    try:
+        done = json.loads(made.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        done = []
+    q = lambda s: str(s).replace("'", "''")  # noqa: E731
+    script = SHORTCUTS_PS.format(name=q(name), bat=q(bat), icon=q(ICON),
+                                 create="false" if name in done else "true")
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode()],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60, creationflags=subprocess.CREATE_NO_WINDOW).stdout
+        if out.strip():
+            print(out.strip())
+        if name not in done:
+            made.write_text(json.dumps(done + [name], ensure_ascii=False), encoding="utf-8")
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"shortcuts not written: {e}")
+
+
+def install_gui_later():
+    """Windows without the window library yet (a computer set up before it
+    was part of the setup): Edge stands in this time, and the library is
+    fetched in the background for the next start. Tried once a day at most,
+    so a computer without internet is not slowed down."""
+    mark = LIB.with_name(LIB.name + ".tried")
+    try:
+        if time.time() - mark.stat().st_mtime < 86400:
+            return
+    except OSError:
+        pass
+    try:
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
+        log = open(LOG, "a", encoding="utf-8")
+        subprocess.Popen([sys.executable, str(HERE / "desktop.py"), "--install-gui"],
+                         stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         creationflags=subprocess.CREATE_NO_WINDOW
+                         | subprocess.CREATE_NEW_PROCESS_GROUP)
+    except OSError as e:
+        print(f"pywebview: background install not started ({e})")
+
+
 def show_console(show):
     """The .bat launcher's console: hidden while the window is up, shown
     again if something went wrong, so its message can be read."""
@@ -292,6 +470,8 @@ def main():
 
     portal = Portal(args)
     rc = 1
+    if os.name == "nt":
+        threading.Thread(target=win_shortcuts, args=(args,), daemon=True).start()
     try:
         if webview:
             show_console(False)
@@ -299,6 +479,7 @@ def main():
             rc = 0
         elif os.name == "nt" and find_app_browser():
             show_console(False)
+            install_gui_later()
             rc = run_app_browser(find_app_browser(), portal)
         else:
             print("no window library (pywebview); run with --install-gui")

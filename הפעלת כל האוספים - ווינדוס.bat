@@ -20,23 +20,25 @@ if not defined PORTAL (
   exit /b 1
 )
 
+call "%PORTAL%\python-win.cmd" find
+if defined PY goto :python
+rem Already open, but no Python here to show a window with: the browser.
 curl -s -o nul --max-time 2 "%URL%api/projects" >nul 2>&1 && (
-  echo Already open.
   start "" "%URL%"
   exit /b 0
 )
-
-call "%PORTAL%\python-win.cmd" find
-if not defined PY (
-  echo First run on this computer - installing Python...
-  call "%PORTAL%\python-win.cmd" install
-)
+echo First run on this computer - installing Python...
+call "%PORTAL%\python-win.cmd" install
 if not defined PY (
   echo.
   echo Python could not be set up. Check the internet connection and try again.
   pause
   exit /b 1
 )
+echo Installing the window library...
+%PY% "%PORTAL%\desktop.py" --install-gui
+:python
+rem Already open: desktop.py sees that and only opens a window showing it.
 
 echo Opening all collections... the first start can take up to a minute.
 echo The program opens in its own window. Closing that window stops it.
@@ -49,3 +51,4 @@ if errorlevel 3 if not errorlevel 4 %PY% "%PORTAL%\hub.py" --port %PORT% --root 
 echo.
 echo The program stopped.
 pause
+exit /b 1
