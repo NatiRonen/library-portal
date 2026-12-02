@@ -5,7 +5,7 @@
 # the published ones (newest first and preselected), downloads the chosen one
 # from GitHub and copies it over the code only - going back to an older
 # version works the same way: the data folder,
-# databases (*.sqlite) and the user's notes (kept in %APPDATA%) are never
+# databases (*.sqlite) and the user's notes (kept on the drive, beside the collection folders) are never
 # touched - the published code does not contain them, and nothing outside the
 # pure code folders is deleted.
 # No Hebrew is written in this file on purpose: Hebrew folder names are found

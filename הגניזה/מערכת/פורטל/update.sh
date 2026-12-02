@@ -5,7 +5,7 @@
 # beside several of them. Shows the installed version and the published ones
 # (newest first, the newest preselected), then downloads the chosen version
 # from GitHub and copies it over the code only: נתונים, databases (*.sqlite)
-# and the user's notes (kept in the home folder) are never touched, because
+# and the user's notes (kept on the drive in 'הערות ומאגרים') are never touched, because
 # the published code does not contain them and nothing outside the pure code
 # folders is deleted. Choosing an older version goes back to it the same way.
 # Everything runs inside main(): bash reads a script as it goes, and this file

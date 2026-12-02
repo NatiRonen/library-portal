@@ -66,9 +66,13 @@ def load_projects(path):
 SYSTEM = "מערכת"          # each project folder keeps its programs here
 
 
+USER_FOLDER = "הערות ומאגרים"   # on the drive, beside the collection folders
+
+
 def user_dir():
-    """Per-user, on the local disk: notes outlive the drive being swapped,
-    and a drive handed to someone else carries none of them."""
+    """Per-machine, on the local disk: caches only (Python libraries, the
+    window's profile, logs, backend state). What the reader makes — notes
+    and collections — lives on the drive; see user_db()."""
     name = "פורטל הספרייה"
     if sys.platform == "darwin":
         d = pathlib.Path.home() / "Library" / "Application Support" / name
@@ -88,6 +92,61 @@ def package_root():
     if here.parent.name == SYSTEM and (here.parent / "project.json").is_file():
         return here.parent.parent.parent
     return None
+
+
+def user_db(root):
+    """Where notes and collections are kept: on the drive, in
+    <root>/הערות ומאגרים/user.sqlite, because the drive is the project's
+    source and goes from computer to computer with them. Without a package
+    root (a development checkout), or when the drive cannot be written to,
+    the local per-user folder is used instead.
+
+    The first time a drive's database is made, notes and collections left
+    in the local folder by an older version are moved onto it, so nothing
+    made before this change is lost."""
+    local = user_dir() / "user.sqlite"
+    if not root:
+        return local
+    d = pathlib.Path(root) / USER_FOLDER
+    db = d / "user.sqlite"
+    try:
+        d.mkdir(exist_ok=True)
+        probe = d / ".write-test"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as e:
+        print(f"  the drive cannot be written to ({e}); notes stay on this computer")
+        return local
+    if not db.exists() and local.exists():
+        _move_local_db(local, db)
+    return db
+
+
+def _move_local_db(local, db):
+    """Copy the old local database onto the drive (only if it holds
+    anything), then rename the local one so it is not copied again onto a
+    second drive."""
+    import sqlite3
+    try:
+        src = sqlite3.connect(str(local))
+        try:
+            n = sum(src.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                    for t in ("notes", "collections"))
+        except sqlite3.Error:
+            n = 0
+        if n:
+            dst = sqlite3.connect(str(db))
+            src.backup(dst)
+            dst.close()
+        src.close()
+        if n:
+            for suffix in ("", "-wal", "-shm"):
+                f = local.with_name(local.name + suffix)
+                if f.exists():
+                    f.replace(f.with_name(f.name + ".moved-to-drive"))
+            print(f"  moved {n} notes/collections from {local} to {db}")
+    except (sqlite3.Error, OSError) as e:
+        print(f"  could not move the local notes to the drive: {e}")
 
 
 def discover(root):
@@ -530,8 +589,9 @@ def main():
                          "delivered package finds its project folders by itself")
     ap.add_argument("--root", default=None,
                     help="look for project folders here instead")
-    ap.add_argument("--userdb", default=str(user_dir() / "user.sqlite"),
-                    help="where your notes and collections are kept")
+    ap.add_argument("--userdb", default=None,
+                    help="where your notes and collections are kept (default: "
+                         f"'{USER_FOLDER}' on the drive, beside the collection folders)")
     ap.add_argument("--open", action="store_true",
                     help="open the browser once the portal is up")
     ap.add_argument("--start", action="append", metavar="ID",
@@ -570,6 +630,7 @@ def main():
         print(f"  {p['id']:<10} {p['backend']:<26} "
               f"{'up' if is_up(p) else 'DOWN'}")
     from userdata import UserData
+    args.userdb = args.userdb or str(user_db(root))
     user = UserData(args.userdb)
     print(f"  your notes and collections: {args.userdb}")
     srv = ThreadingHTTPServer((args.host, args.port),

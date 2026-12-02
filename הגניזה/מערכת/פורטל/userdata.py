@@ -1,8 +1,9 @@
 """The reader's own additions: notes and collections ("מאגרים").
 
 Kept in the portal's own database, never in a project's: the Genizah archive
-is served read-only from a USB drive, Ktiv's database belongs to the harvest,
-and a note has to survive either being rebuilt.
+is served read-only, Ktiv's database belongs to the harvest, and a note has
+to survive either being rebuilt. That database sits on the drive, beside the
+collection folders (hub.user_db), since the drive is the project's source.
 
 Everything is addressed by (project, key, page): `key` is the record key the
 adapter gives a row, `page` is a page id inside it, '' for the whole record.
@@ -16,8 +17,11 @@ import sqlite3
 import threading
 import time
 
+# The database lives on the drive (exFAT, moved between Macs and Windows
+# machines, sometimes pulled out): a plain rollback journal, not WAL, so the
+# whole state is in the one file and nothing depends on shared memory.
 SCHEMA = """
-PRAGMA journal_mode = WAL;
+PRAGMA journal_mode = DELETE;
 CREATE TABLE IF NOT EXISTS items (
     project TEXT NOT NULL, key TEXT NOT NULL, page TEXT NOT NULL DEFAULT '',
     title TEXT, sub TEXT, page_label TEXT, thumb TEXT,
