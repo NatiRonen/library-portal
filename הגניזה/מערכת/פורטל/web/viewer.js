@@ -34,7 +34,11 @@ const ctx = {
   url: (path, params) => BASE + path + (params ? "?" + new URLSearchParams(params) : ""),
   async json(path, params, opts) {
     const r = await fetch(ctx.url(path, params), opts);
-    if (r.status === 502) { const e = new Error("backend_down"); e.down = true; throw e; }
+    if (r.status === 502) {
+      const e = new Error("backend_down"); e.down = true;
+      e.starting = await r.json().then(d => !!d.starting, () => false);
+      throw e;
+    }
     if (!r.ok) throw new Error((await r.text()).slice(0, 300));
     return r.json();
   },
@@ -81,7 +85,7 @@ async function boot() {
   A = (await import(`/web/adapters/${P.adapter || P.id}.js`)).default;
   S.per = A.per || 50;
   $("#q").placeholder = A.placeholder || "חיפוש…";
-  if (!P.up) showDown();
+  if (!P.up) showDown(P.starting);
   if (!A.neighbors) MODE = "results";
   paintModeSwitch();
 
@@ -123,13 +127,35 @@ async function boot() {
   else if (linked && linked.error) hint(linked.error);
 }
 
-function showDown() {
+function showDown(starting) {
   $("#down").hidden = false;
+  if (starting) {
+    // Started and still reading its data: say so, and come back by itself.
+    $("#down").innerHTML = `<b>השרת של ${esc(P.name)} עדיין עולה</b>
+      הוא קורא את הנתונים שלו מהכונן. מכונן איטי או עסוק זה יכול לקחת כמה דקות,
+      והדף יתרענן מעצמו כשהשרת יהיה מוכן.
+      <div style="margin-top:12px"><a class="btn" href="/">חזרה לבית</a></div>`;
+    waitUp();
+    return;
+  }
   $("#down").innerHTML = `<b>השרת של ${esc(P.name)} אינו עונה</b>
     ${P.problem ? esc(P.problem) + (P.folder ? ` — בתוך התיקייה „${esc(P.folder)}”.` : ".")
       : `הפורטל מעביר בקשות אל <code dir="ltr">${esc(P.backend)}</code>, ושם אף אחד לא מאזין.`}
     <div style="margin-top:12px"><button class="btn" onclick="location.reload()">רענן</button>
     <a class="btn" href="/">חזרה לבית</a></div>`;
+}
+let waiting = false;
+function waitUp() {
+  if (waiting) return;
+  waiting = true;
+  // Reload once it answers. If it stopped without coming up, say so instead
+  // (reloading would start it again, and again).
+  const t = setInterval(() => fetch("/api/projects").then(r => r.json()).then(r => {
+    const p = r.projects.find(x => x.id === PID);
+    if (!p) return;
+    if (p.up) { clearInterval(t); location.reload(); }
+    else if (!p.starting) { clearInterval(t); waiting = false; showDown(false); }
+  }).catch(() => {}), 5000);
 }
 function hint(html) { $("#hint").hidden = !html; $("#hint").innerHTML = html || ""; }
 
@@ -170,7 +196,7 @@ function sbar(state, text) {
 let LIBS = [], libSort = store.get("libsort", "size");
 async function loadLibs() {
   LIBS = [];
-  try { LIBS = await A.libraries(ctx, S.f); } catch (e) { if (e.down) showDown(); }
+  try { LIBS = await A.libraries(ctx, S.f); } catch (e) { if (e.down) showDown(e.starting); }
 }
 function setLib(name) {
   S.library = name;
@@ -264,9 +290,11 @@ async function run(reset = true) {
   catch (e) {
     if (mine !== S.seq) return;
     $("#list").classList.remove("busy");
-    sbar("err", e.timeout ? "<b>✕</b> השרת לא ענה תוך דקה" : "<b>✕</b> החיפוש נכשל");
-    if (e.down) showDown();
-    $("#list").innerHTML = `<div class="none">${e.timeout ? "השרת לא ענה בזמן." : "טעינת התוצאות נכשלה."}
+    if (e.starting) sbar("run", "השרת עדיין עולה…");
+    else sbar("err", e.timeout ? "<b>✕</b> השרת לא ענה תוך דקה" : "<b>✕</b> החיפוש נכשל");
+    if (e.down) showDown(e.starting);
+    $("#list").innerHTML = `<div class="none">${e.timeout ? "השרת לא ענה בזמן."
+      : e.starting ? "התוצאות יופיעו כשהשרת יסיים לעלות." : "טעינת התוצאות נכשלה."}
       <div style="margin-top:12px"><button class="btn" id="retry">נסה שוב</button></div></div>`;
     $("#retry").onclick = () => run(false);
     return;

@@ -841,7 +841,12 @@ def search(store, q="", group=None, holder=None, digital=None,
         # What the reader can actually obtain, which needs both axes.
         rec["folder"] = pdfbuild.FOLDER[
             pdfbuild.folder_key(r["rights"], r["is_digital"])]
-        rec["pdf"] = r["pdf_path"]
+        # Forward slashes whatever the system: the viewer keeps the part from
+        # /pdf/ on and asks for it under the drive the server runs from now.
+        # With Windows backslashes it found no /pdf/ and sent the whole path,
+        # which names the drive the local index was built on (D:), so on any
+        # other drive (F:) every PDF came back "not found".
+        rec["pdf"] = r["pdf_path"] and r["pdf_path"].replace("\\", "/")
         # A PDF of the scans, not only the catalogue cover page: what the
         # list's "PDF" tag and its "with PDF" filter mean.
         rec["pdf_scan"] = bool(r["pdf_path"] and r["pdf_scan"])

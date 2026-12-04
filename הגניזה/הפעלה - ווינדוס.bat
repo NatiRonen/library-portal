@@ -4,6 +4,10 @@ rem Start - double-click to open this collection in the browser.
 rem Closing this window stops it. Runs the setup by itself the first time.
 rem No Hebrew is written in this file on purpose (see the setup file).
 chcp 65001 >nul
+rem Python writes UTF-8 whatever the system's code page (an English Windows
+rem has no Hebrew in it, and a Hebrew path printed through a pipe stopped
+rem the program).
+set "PYTHONIOENCODING=utf-8"
 cd /d "%~dp0"
 set "ID=genizah"
 set "PORT=8780"

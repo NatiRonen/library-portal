@@ -234,6 +234,14 @@ def is_up(p, timeout=1.5):
         return False
 
 
+def running(p):
+    """A backend this portal started that has not exited. It may still be
+    loading and not answer yet: off a slow or busy drive the Genizah reads
+    for many minutes before it listens."""
+    proc = p.get("_proc")
+    return proc is not None and proc.poll() is None
+
+
 CHILDREN = []
 
 
@@ -263,17 +271,20 @@ _START_LOCK = threading.Lock()
 def start_backend(p):
     """Start one backend if it is down and the registry knows how. Safe to
     call from several request threads: the lock makes the first one start it
-    and the rest find it up. A backend that is already running (launchd, or
-    another portal) is left alone and is not stopped when the portal exits."""
+    and the rest find it up, or still loading. A backend that is already
+    running (launchd, or another portal) is left alone and is not stopped
+    when the portal exits."""
     st = p.get("start")
     if not st:
         return False
     with _START_LOCK:
         own = st.get("own")
-        proc = p.get("_proc")
         if own:
-            if proc is not None and proc.poll() is None and is_up(p, timeout=0.5):
-                return True
+            if running(p):
+                # Up, or still loading. Starting another copy here, each time
+                # the collection was opened, left two and three servers
+                # reading the same drive, and none of them came up sooner.
+                return is_up(p, timeout=0.5)
         elif is_up(p, timeout=0.5):
             return True
         cwd = pathlib.Path(st.get("cwd", "."))
@@ -413,8 +424,10 @@ def make_handler(projects, registry_path, user, locked=False):
                   for p in projects]
             [t.start() for t in ts]
             [t.join() for t in ts]
-            for p in public:
-                p["up"] = ups.get(p["id"], False)
+            for p, pub in zip(projects, public):
+                pub["up"] = ups.get(p["id"], False)
+                # Started and still loading: the pages say so, not "off".
+                pub["starting"] = not pub["up"] and running(p)
             return self._send(200, json.dumps({"projects": public, **update_info()},
                                               ensure_ascii=False))
 
@@ -426,7 +439,7 @@ def make_handler(projects, registry_path, user, locked=False):
                 body = self.rfile.read(n)
             hdrs = {k: self.headers[k] for k in PASS_REQ if self.headers.get(k)}
             st = p.get("start")
-            if st and st.get("own") and (p.get("_proc") is None or p["_proc"].poll() is not None):
+            if st and st.get("own") and not running(p):
                 start_backend(p)
             try:
                 c = http.client.HTTPConnection(p["_host"], p["_port"], timeout=300)
@@ -446,7 +459,8 @@ def make_handler(projects, registry_path, user, locked=False):
                 if e is not None:
                     return self._send(502, json.dumps(
                         {"error": "backend_down", "project": p["id"],
-                         "detail": str(e)}, ensure_ascii=False))
+                         "starting": running(p), "detail": str(e)},
+                        ensure_ascii=False))
             self.send_response(r.status)
             length = r.getheader("Content-Length")
             for k, v in r.getheaders():

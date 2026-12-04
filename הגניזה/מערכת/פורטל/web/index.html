@@ -21,6 +21,7 @@
   .card .st{margin-inline-start:auto;font-size:12px;display:flex;gap:7px;align-items:center;white-space:nowrap;color:var(--muted)}
   .card .st i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
   .card .st.down i{background:var(--err)}
+  .card .st.starting i{background:var(--warn)}
   .card .sub{color:var(--muted);font-size:13.5px;margin-top:-8px}
   .card p{margin:0;font-size:15px;line-height:1.7}
   .card .sz{font-size:12.5px;color:var(--muted);display:flex;gap:6px;align-items:baseline}
@@ -81,10 +82,14 @@ const grid = document.getElementById("grid");
 
 const reg = await fetch("/api/projects").then(r => r.json());
 showVersion(document.getElementById("ver"), reg.projects.find(p => p.version)?.version, reg.update_repo);
+// "starting": the portal started its server and it is still reading its data.
+const state = p => p.up ? "up" : p.starting ? "starting" : "down";
+const STATE = { up: "פעיל", starting: "עולה…", down: "השרת כבוי" };
+const SLOW = "השרת קורא את הנתונים שלו מהכונן. מכונן איטי או עסוק זה יכול לקחת כמה דקות.";
 grid.innerHTML = reg.projects.map(p => `
   <section class="card" data-id="${esc(p.id)}">
     <div class="hd"><h2>${esc(p.name)}</h2>
-      <span class="st ${p.up ? "up" : "down"}"><i></i>${p.up ? "פעיל" : "השרת כבוי"}</span></div>
+      <span class="st ${state(p)}"${p.starting ? ` title="${SLOW}"` : ""}><i></i>${STATE[state(p)]}</span></div>
     ${p.subtitle ? `<div class="sub">${esc(p.subtitle)}</div>` : ""}
     ${p.description ? `<p>${esc(p.description)}</p>` : ""}
     ${p.up ? `<div class="sz" data-size title="">נפח בדיסק: <b>…</b></div>` : ""}
@@ -97,6 +102,15 @@ grid.innerHTML = reg.projects.map(p => `
       ${p.admin ? `<a class="adm" href="${esc(p.admin.url)}" target="_blank" rel="noopener">${esc(p.admin.label)}${ic("external", "sm")}</a>` : ""}
     </div>
   </section>`).join("");
+
+// While a collection is still loading, look again every few seconds and
+// redraw once it answers (or stops trying), so nobody has to guess when.
+if (reg.projects.some(p => p.starting)) {
+  const now = r => r.projects.map(p => p.id + ":" + state(p)).join();
+  const was = now(reg);
+  setInterval(() => fetch("/api/projects").then(r => r.json())
+    .then(r => { if (now(r) !== was) location.reload(); }).catch(() => {}), 5000);
+}
 
 fetch("/api/user/collections").then(r => r.json()).then(cols => {
   if (!cols.length) return;

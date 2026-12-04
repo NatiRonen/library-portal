@@ -4,6 +4,10 @@ rem Open all collections - the home screen showing every collection folder
 rem next to this file. Closing this window stops the program.
 rem No Hebrew is written in this file on purpose (see the setup file).
 chcp 65001 >nul
+rem Python writes UTF-8 whatever the system's code page (an English Windows
+rem has no Hebrew in it, and a Hebrew path printed through a pipe stopped
+rem the program).
+set "PYTHONIOENCODING=utf-8"
 cd /d "%~dp0"
 set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"

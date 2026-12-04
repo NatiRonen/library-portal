@@ -168,7 +168,13 @@ class Portal:
             kw["creationflags"] = subprocess.CREATE_NO_WINDOW
         else:
             kw["start_new_session"] = True
-        env = dict(os.environ, PORTAL_PARENT_PID=str(os.getpid()))
+        # UTF-8 output whatever the system's code page: through a pipe, Python
+        # on Windows writes in the ANSI code page (cp1252 on an English
+        # system), which has no Hebrew, and the hub's first print of a Hebrew
+        # path ended it before the window could show anything. The servers it
+        # starts inherit this too.
+        env = dict(os.environ, PORTAL_PARENT_PID=str(os.getpid()),
+                   PYTHONIOENCODING="utf-8")
         self.proc = subprocess.Popen(
             [sys.executable, "-u", str(HERE / "hub.py")] + self.args, env=env,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -185,8 +191,15 @@ class Portal:
             self.ready.set()      # it exited: stop waiting either way
         threading.Thread(target=pump, daemon=True).start()
 
-    def wait(self, timeout=180):
-        self.ready.wait(timeout)
+    def wait(self, timeout=900):
+        # As long as the hub is alive it is still starting: off a slow drive
+        # that can take minutes (it gives each server a minute), and a fixed
+        # three-minute limit put "did not start" over a portal about to open.
+        # The hub exiting sets `ready` too (see pump).
+        deadline = time.time() + timeout
+        while not self.ready.wait(1):
+            if time.time() > deadline or (self.proc and self.proc.poll() is not None):
+                break
         if self.url and self.proc:
             # The line comes just before serve_forever(); give it a moment.
             for _ in range(40):
