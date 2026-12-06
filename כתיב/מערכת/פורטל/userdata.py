@@ -2,8 +2,9 @@
 
 Kept in the portal's own database, never in a project's: the Genizah archive
 is served read-only, Ktiv's database belongs to the harvest, and a note has
-to survive either being rebuilt. That database sits on the drive, beside the
-collection folders (hub.user_db), since the drive is the project's source.
+to survive either being rebuilt. The database is kept in two places, on the
+drive and on this computer (hub.user_places); UserStore, at the end, keeps
+them equal and lets the settings screen choose which one is worked from.
 
 Everything is addressed by (project, key, page): `key` is the record key the
 adapter gives a row, `page` is a page id inside it, '' for the whole record.
@@ -11,7 +12,9 @@ Each item keeps a snapshot of the row (and of the page) taken when it was
 first annotated, so the "my additions" screen and the search can show and
 open an item without asking its backend.
 """
+import contextlib
 import json
+import os
 import pathlib
 import sqlite3
 import threading
@@ -79,11 +82,19 @@ class UserData:
         finally:
             c.close()
 
+    @contextlib.contextmanager
     def _c(self):
+        """One connection per use, committed (or rolled back) and closed at
+        the end: an open handle would keep Windows from replacing the file
+        when the other copy is written over it (UserStore)."""
         c = sqlite3.connect(str(self.path), timeout=30)
-        c.row_factory = sqlite3.Row
-        c.execute("PRAGMA foreign_keys = ON")
-        return c
+        try:
+            c.row_factory = sqlite3.Row
+            c.execute("PRAGMA foreign_keys = ON")
+            with c:
+                yield c
+        finally:
+            c.close()
 
     # ---- items ---------------------------------------------------------
     def _touch(self, c, d):
@@ -389,3 +400,238 @@ class UserData:
             return {"notes": c.execute("SELECT COUNT(*) FROM notes" + w, a).fetchone()[0],
                     "collections": c.execute("SELECT COUNT(*) FROM collections" + w, a).fetchone()[0],
                     "items": c.execute("SELECT COUNT(DISTINCT project||key) FROM items" + w, a).fetchone()[0]}
+
+
+# ---- two copies: on the drive and on this computer ----------------------
+LABELS = {"drive": "בכונן", "computer": "במחשב הזה"}
+BACKUPS = "גיבויים"
+KEEP_BACKUPS = 10
+
+
+def _fingerprint(path):
+    """What a copy holds, in a few numbers: equal fingerprints mean equal
+    notes and collections (deletions change the counts, edits the times).
+    None when the file is missing or unreadable."""
+    path = pathlib.Path(path)
+    if not path.is_file():
+        return None
+    try:
+        c = sqlite3.connect(str(path), timeout=30)
+        try:
+            return tuple(c.execute(q).fetchone()[0] for q in (
+                "SELECT COUNT(*) FROM notes", "SELECT COUNT(*) FROM collections",
+                "SELECT COUNT(*) FROM members", "SELECT COUNT(*) FROM items",
+                "SELECT max(updated) FROM notes", "SELECT max(coalesce(used, created)) FROM collections",
+                "SELECT group_concat(name, '|') FROM collections",
+                "SELECT max(added) FROM members", "SELECT max(updated) FROM items"))
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return None
+
+
+def _has_data(fp):
+    return bool(fp and (fp[0] or fp[1]))
+
+
+class UserStore:
+    """Notes and collections kept in two places at once — on the drive and
+    on this computer — so either survives the other being lost.
+
+    The portal works from one copy, `source` (the drive unless the settings
+    say otherwise; the choice is per computer, in settings.json), and after
+    every change copies it whole over the other. Choosing the other copy in
+    the settings ("import from here") makes it the source and copies it over
+    the first. A copy about to be overwritten while it holds something the
+    source does not is saved first in its own גיבויים folder, so a wrong
+    choice never loses anything."""
+
+    def __init__(self, places, settings_path, default="drive"):
+        self.places = {k: pathlib.Path(v) for k, v in places.items()}
+        self.settings_path = pathlib.Path(settings_path)
+        self.lock = threading.Lock()
+        self.errors = {}
+        # place -> fingerprint of what this portal last wrote there: a copy
+        # still holding exactly that has nothing worth a backup.
+        self.written = {}
+        src = self._setting("user_source")
+        if src not in self.places:
+            src = default if default in self.places else next(iter(self.places))
+        # A missing copy is filled from the other one: the first run after an
+        # update (notes only on this computer, or only on the drive), or a new
+        # computer meeting a drive that already has notes.
+        fps = {k: _fingerprint(p) for k, p in self.places.items()}
+        if not _has_data(fps[src]):
+            other = next((k for k in self.places if k != src and _has_data(fps[k])), None)
+            if other and fps[src] is None:
+                try:
+                    self._copy(other, src)
+                except (OSError, sqlite3.Error) as e:
+                    self.errors[src] = str(e)
+        try:
+            self.data = UserData(self.places[src])
+        except (OSError, sqlite3.Error) as e:
+            # The drive is read-only or gone: work from the other copy for
+            # now, without changing the saved choice.
+            other = next((k for k in self.places if k != src), None)
+            if not other:
+                raise
+            self.errors[src] = str(e)
+            src = other
+            self.data = UserData(self.places[src])
+        self.source = src
+        now = _fingerprint(self.places[src])
+        for k, p in self.places.items():
+            if k == src:
+                continue
+            if not p.exists():
+                self._mirror(k)
+            elif fps.get(k) == now:
+                self.written[k] = now      # already equal: no backup needed
+
+    # ---- settings ---------------------------------------------------------
+    def _setting(self, key):
+        try:
+            return json.loads(self.settings_path.read_text(encoding="utf-8")).get(key)
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    def _save_setting(self, key, value):
+        try:
+            d = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                d = {}
+        except (OSError, ValueError):
+            d = {}
+        d[key] = value
+        try:
+            self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+            self.settings_path.write_text(json.dumps(d, ensure_ascii=False, indent=1),
+                                          encoding="utf-8")
+        except OSError as e:
+            print(f"  settings not saved: {e}")
+
+    # ---- copying ----------------------------------------------------------
+    def _copy(self, src, dst):
+        """Copy place `src` over place `dst`: into a temporary file beside it,
+        then renamed into place, so a drive pulled out half way leaves the old
+        copy whole."""
+        s, d = self.places[src], self.places[dst]
+        d.parent.mkdir(parents=True, exist_ok=True)
+        tmp = d.with_name(d.name + ".tmp")
+        if tmp.exists():
+            tmp.unlink()
+        a = sqlite3.connect(str(s), timeout=30)
+        try:
+            b = sqlite3.connect(str(tmp))
+            try:
+                a.backup(b)
+                b.execute("PRAGMA journal_mode = DELETE")
+            finally:
+                b.close()
+        finally:
+            a.close()
+        try:
+            for suffix in ("-wal", "-shm", "-journal"):
+                f = d.with_name(d.name + suffix)
+                if f.exists():
+                    f.unlink()
+            os.replace(tmp, d)
+        except PermissionError:
+            # Still open somewhere (Windows will not replace an open file):
+            # copy into it in place instead; SQLite does that safely.
+            tmp.unlink()
+            a = sqlite3.connect(str(s), timeout=30)
+            try:
+                b = sqlite3.connect(str(d), timeout=30)
+                try:
+                    a.backup(b)
+                finally:
+                    b.close()
+            finally:
+                a.close()
+
+    def _backup(self, k):
+        """Keep the copy at place k before it is overwritten, if it holds
+        something other than what this portal last wrote there and other
+        than the source: notes made elsewhere (another computer, the copy
+        not chosen) are never lost."""
+        p = self.places[k]
+        fp = _fingerprint(p)
+        if (not _has_data(fp) or fp == self.written.get(k)
+                or fp == _fingerprint(self.places[self.source])):
+            return
+        folder = p.parent / BACKUPS
+        folder.mkdir(parents=True, exist_ok=True)
+        name = time.strftime("user-%Y%m%d-%H%M%S.sqlite")
+        a = sqlite3.connect(str(p), timeout=30)
+        try:
+            b = sqlite3.connect(str(folder / name))
+            try:
+                a.backup(b)
+            finally:
+                b.close()
+        finally:
+            a.close()
+        old = sorted(folder.glob("user-*.sqlite"))[:-KEEP_BACKUPS]
+        for f in old:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+    def _mirror(self, k):
+        try:
+            self._backup(k)
+            self._copy(self.source, k)
+            self.written[k] = _fingerprint(self.places[k])
+            self.errors.pop(k, None)
+        except (OSError, sqlite3.Error) as e:
+            self.errors[k] = str(e)
+            print(f"  notes not copied to {self.places[k]}: {e}")
+
+    def changed(self):
+        """After every change: the source copied over the other place(s)."""
+        with self.lock:
+            for k in self.places:
+                if k != self.source:
+                    self._mirror(k)
+
+    # ---- the settings screen ----------------------------------------------
+    def use(self, source):
+        """Work from `source` from now on, and copy it over the other place
+        (which is backed up first if it differs)."""
+        if source not in self.places:
+            return {"error": "אין מקום כזה"}
+        if not self.places[source].is_file():
+            return {"error": f"אין עותק {LABELS.get(source, source)}"}
+        with self.lock:
+            try:
+                data = UserData(self.places[source])
+            except (OSError, sqlite3.Error) as e:
+                return {"error": f"לא ניתן לפתוח את העותק {LABELS.get(source, source)}: {e}"}
+            self.data, self.source = data, source
+            self.written.pop(source, None)
+            self.errors.pop(source, None)
+            self._save_setting("user_source", source)
+            for k in self.places:
+                if k != source:
+                    self._mirror(k)
+        return {"ok": True, **self.status()}
+
+    def status(self):
+        out = []
+        src_fp = _fingerprint(self.places[self.source])
+        for k, p in self.places.items():
+            fp = _fingerprint(p)
+            try:
+                mtime = p.stat().st_mtime
+            except OSError:
+                mtime = None
+            out.append({"id": k, "label": LABELS.get(k, k), "path": str(p),
+                        "exists": fp is not None,
+                        "notes": fp[0] if fp else 0, "collections": fp[1] if fp else 0,
+                        "modified": mtime, "same": fp == src_fp,
+                        "backups": str(p.parent / BACKUPS),
+                        "error": self.errors.get(k)})
+        return {"source": self.source, "places": out}

@@ -72,7 +72,7 @@ USER_FOLDER = "הערות ומאגרים"   # on the drive, beside the collectio
 def user_dir():
     """Per-machine, on the local disk: caches only (Python libraries, the
     window's profile, logs, backend state). What the reader makes — notes
-    and collections — lives on the drive; see user_db()."""
+    and collections — is kept both here and on the drive; see user_places()."""
     name = "פורטל הספרייה"
     if sys.platform == "darwin":
         d = pathlib.Path.home() / "Library" / "Application Support" / name
@@ -94,59 +94,18 @@ def package_root():
     return None
 
 
-def user_db(root):
-    """Where notes and collections are kept: on the drive, in
-    <root>/הערות ומאגרים/user.sqlite, because the drive is the project's
-    source and goes from computer to computer with them. Without a package
-    root (a development checkout), or when the drive cannot be written to,
-    the local per-user folder is used instead.
-
-    The first time a drive's database is made, notes and collections left
-    in the local folder by an older version are moved onto it, so nothing
-    made before this change is lost."""
-    local = user_dir() / "user.sqlite"
-    if not root:
-        return local
-    d = pathlib.Path(root) / USER_FOLDER
-    db = d / "user.sqlite"
-    try:
-        d.mkdir(exist_ok=True)
-        probe = d / ".write-test"
-        probe.write_bytes(b"")
-        probe.unlink()
-    except OSError as e:
-        print(f"  the drive cannot be written to ({e}); notes stay on this computer")
-        return local
-    if not db.exists() and local.exists():
-        _move_local_db(local, db)
-    return db
-
-
-def _move_local_db(local, db):
-    """Copy the old local database onto the drive (only if it holds
-    anything), then rename the local one so it is not copied again onto a
-    second drive."""
-    import sqlite3
-    try:
-        src = sqlite3.connect(str(local))
-        try:
-            n = sum(src.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-                    for t in ("notes", "collections"))
-        except sqlite3.Error:
-            n = 0
-        if n:
-            dst = sqlite3.connect(str(db))
-            src.backup(dst)
-            dst.close()
-        src.close()
-        if n:
-            for suffix in ("", "-wal", "-shm"):
-                f = local.with_name(local.name + suffix)
-                if f.exists():
-                    f.replace(f.with_name(f.name + ".moved-to-drive"))
-            print(f"  moved {n} notes/collections from {local} to {db}")
-    except (sqlite3.Error, OSError) as e:
-        print(f"  could not move the local notes to the drive: {e}")
+def user_places(root):
+    """The two places notes and collections are kept, kept equal: on the
+    drive, in <root>/הערות ומאגרים/user.sqlite (the drive is the project's
+    source and goes from computer to computer), and on this computer, in
+    the per-user folder. Which one the portal works from is chosen in its
+    settings (userdata.UserStore); every change is copied to the other.
+    Without a package root (a development checkout) only the local one."""
+    places = {}
+    if root:
+        places["drive"] = pathlib.Path(root) / USER_FOLDER / "user.sqlite"
+    places["computer"] = user_dir() / "user.sqlite"
+    return places
 
 
 def discover(root):
@@ -346,10 +305,14 @@ div{max-width:32em;padding:2em;text-align:center;line-height:1.6}h1{font-size:1.
 <p>לקבלת עותק משלך יש לפנות למי שמסר לך את הכונן.</p></div></body></html>"""
 
 
-def make_handler(projects, registry_path, user, locked=False):
+def make_handler(projects, registry_path, store, locked=False):
     by_id = {p["id"]: p for p in projects}
 
     def user_get(path, one):
+        # The copy in use now: the settings screen can switch it.
+        user = store.data
+        if path == "/api/user/storage":
+            return store.status()
         if path == "/api/user/notes":
             return user.notes(one("project"), one("q"))
         if path == "/api/user/collections":
@@ -368,19 +331,20 @@ def make_handler(projects, registry_path, user, locked=False):
             return user.summary(one("project"))
         return None
 
+    # Method names, looked up on the copy in use when the request comes.
     USER_POST = {
-        "/api/user/notes/add": user.add_note,
-        "/api/user/notes/add_many": user.add_notes,
-        "/api/user/notes/edit": user.edit_note,
-        "/api/user/notes/delete": user.delete_note,
-        "/api/user/collections/add": user.create_collection,
-        "/api/user/collections/rename": user.rename_collection,
-        "/api/user/collections/delete": user.delete_collection,
-        "/api/user/members/add": user.add_member,
-        "/api/user/members/delete": user.remove_member,
-        "/api/user/members/add_many": user.add_members,
-        "/api/user/members/delete_many": user.remove_members,
-        "/api/user/members/move": user.move_members,
+        "/api/user/notes/add": "add_note",
+        "/api/user/notes/add_many": "add_notes",
+        "/api/user/notes/edit": "edit_note",
+        "/api/user/notes/delete": "delete_note",
+        "/api/user/collections/add": "create_collection",
+        "/api/user/collections/rename": "rename_collection",
+        "/api/user/collections/delete": "delete_collection",
+        "/api/user/members/add": "add_member",
+        "/api/user/members/delete": "remove_member",
+        "/api/user/members/add_many": "add_members",
+        "/api/user/members/delete_many": "remove_members",
+        "/api/user/members/move": "move_members",
     }
 
     class Handler(BaseHTTPRequestHandler):
@@ -505,6 +469,8 @@ def make_handler(projects, registry_path, user, locked=False):
                 return self._registry()
             if path in ("/my", "/my/"):
                 return self._static("my.html")
+            if path in ("/settings", "/settings/"):
+                return self._static("settings.html")
             if path.startswith("/api/user/"):
                 qs = urllib.parse.parse_qs(u.query)
                 res = user_get(path, lambda k: (qs.get(k) or [None])[0])
@@ -552,11 +518,16 @@ def make_handler(projects, registry_path, user, locked=False):
 
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
-            if u.path in USER_POST and not locked:
+            if (u.path in USER_POST or u.path == "/api/user/storage/use") and not locked:
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     d = json.loads(self.rfile.read(n) or b"{}")
-                    res = USER_POST[u.path](d)
+                    if u.path == "/api/user/storage/use":
+                        res = store.use(d["source"])
+                    else:
+                        res = getattr(store.data, USER_POST[u.path])(d)
+                        if "error" not in res:
+                            store.changed()    # copied to the other place
                 except (ValueError, KeyError, TypeError) as e:
                     res = {"error": f"bad request: {e}"}
                 return self._send(400 if "error" in res else 200,
@@ -604,8 +575,9 @@ def main():
     ap.add_argument("--root", default=None,
                     help="look for project folders here instead")
     ap.add_argument("--userdb", default=None,
-                    help="where your notes and collections are kept (default: "
-                         f"'{USER_FOLDER}' on the drive, beside the collection folders)")
+                    help="keep your notes and collections in this one file only "
+                         f"(default: in '{USER_FOLDER}' on the drive and on this "
+                         "computer, kept equal)")
     ap.add_argument("--open", action="store_true",
                     help="open the browser once the portal is up")
     ap.add_argument("--start", action="append", metavar="ID",
@@ -643,12 +615,13 @@ def main():
     for p in projects:
         print(f"  {p['id']:<10} {p['backend']:<26} "
               f"{'up' if is_up(p) else 'DOWN'}")
-    from userdata import UserData
-    args.userdb = args.userdb or str(user_db(root))
-    user = UserData(args.userdb)
-    print(f"  your notes and collections: {args.userdb}")
+    from userdata import UserStore
+    places = {"computer": pathlib.Path(args.userdb)} if args.userdb else user_places(root)
+    store = UserStore(places, user_dir() / "settings.json")
+    for k, f in places.items():
+        print(f"  your notes and collections ({k}{', in use' if k == store.source else ''}): {f}")
     srv = ThreadingHTTPServer((args.host, args.port),
-                              make_handler(projects, args.projects, user, locked))
+                              make_handler(projects, args.projects, store, locked))
     srv.daemon_threads = True
     url = f"http://127.0.0.1:{args.port}/"
     if args.open_project and any(p["id"] == args.open_project for p in projects):

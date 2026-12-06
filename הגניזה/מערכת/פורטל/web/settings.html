@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>הגדרות</title>
+<link rel="icon" href="/web/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/web/common.css">
+<script src="/web/theme.js"></script>
+<style>
+  header{background:var(--bg);border-bottom:1px solid var(--line)}
+  .hwrap{max-width:900px;margin:0 auto;padding:12px 22px;display:flex;align-items:center;gap:14px}
+  .home{font-size:13px;padding:4px 6px;color:var(--muted);display:inline-flex;gap:6px;align-items:center;border-radius:4px;
+    transition:color var(--ease),background-color var(--ease)}
+  .home:hover{color:var(--ink);background:var(--raise);text-decoration:none}
+  .brand{font-family:var(--serif);font-weight:500;font-size:22px;padding-inline-start:14px;border-inline-start:1px solid var(--line);
+    margin-inline-end:auto}
+  main{max-width:900px;margin:0 auto;padding:40px 22px 72px}
+  h2{font-family:var(--serif);font-weight:500;font-size:26px;margin:0 0 8px}
+  .lead{color:var(--muted);margin:0 0 26px;max-width:68ch;line-height:1.75}
+  .places{border-top:1px solid var(--line)}
+  .place{display:grid;grid-template-columns:1fr auto;gap:6px 24px;padding:20px 0;border-bottom:1px solid var(--line);align-items:center}
+  .place h3{margin:0;font-family:var(--serif);font-weight:500;font-size:21px;display:flex;gap:12px;align-items:baseline}
+  .tag{font-family:var(--sans);font-size:12px;font-weight:600;color:var(--on-accent);background:var(--accent);
+    padding:1px 8px;border-radius:3px}
+  .nums{display:flex;gap:18px;font-size:14px;color:var(--muted);flex-wrap:wrap}
+  .nums b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+  .path{grid-column:1/-1;font-family:var(--mono);font-size:12px;color:var(--faint);direction:ltr;text-align:right;
+    unicode-bidi:plaintext;overflow-wrap:anywhere}
+  .state{font-size:13px;display:inline-flex;gap:6px;align-items:center}
+  .state.same{color:var(--ok)} .state.diff{color:var(--warn)} .state.err{color:var(--err)}
+  .act{grid-row:1/3;grid-column:2;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+  .note{color:var(--muted);font-size:13px;margin-top:22px;line-height:1.7}
+  .note code{direction:ltr;unicode-bidi:plaintext}
+  .msg{margin:18px 0 0;font-size:14px}
+  .msg.ok{color:var(--ok)} .msg.err{color:var(--err)}
+  .none{color:var(--muted);padding:40px;text-align:center}
+  @media (max-width:600px){.place{grid-template-columns:1fr}.act{grid-row:auto;grid-column:auto;align-items:flex-start}}
+</style>
+</head>
+<body>
+<header><div class="hwrap">
+  <a class="home" href="/"><i data-icon="home"></i>בית</a>
+  <div class="brand">הגדרות</div>
+  <button id="theme" class="thm" title="מצב תצוגה" aria-label="מצב תצוגה"></button>
+</div></header>
+<main>
+  <h2>ההערות והמאגרים שלך</h2>
+  <p class="lead">הם נשמרים בשני מקומות — בכונן ובמחשב הזה — ונשארים זהים: התוכנה עובדת מאחד מהם,
+    וכל שינוי נכתב מיד גם לשני. אם שני העותקים שונים, למשל אחרי עבודה עם הכונן במחשב אחר,
+    כאן בוחרים מאיזה מהם לייבא.</p>
+  <div class="places" id="places"><div class="none"><span class="spin"></span></div></div>
+  <p class="msg" id="msg" hidden></p>
+  <p class="note" id="note"></p>
+</main>
+<script type="module">
+import { ic, deco } from "/web/icons.js";
+deco();
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const num = n => Number(n || 0).toLocaleString("he-IL");
+const when = t => t ? new Date(t * 1000).toLocaleString("he-IL", { dateStyle: "medium", timeStyle: "short" }) : "—";
+const counts = p => `${num(p.notes)} הערות ו-${num(p.collections)} מאגרים`;
+const box = document.getElementById("places"), msg = document.getElementById("msg");
+
+function say(text, ok) {
+  msg.hidden = !text; msg.textContent = text || ""; msg.className = "msg " + (ok ? "ok" : "err");
+}
+
+function draw(st) {
+  const src = st.places.find(p => p.id === st.source);
+  box.innerHTML = st.places.map(p => {
+    const inUse = p.id === st.source;
+    const state = p.error ? `<span class="state err">${ic("info")}לא ניתן לכתוב לכאן: ${esc(p.error)}</span>`
+      : !p.exists ? `<span class="state diff">${ic("info")}אין כאן עותק עדיין</span>`
+      : inUse ? `<span class="state same">התוכנה עובדת מהעותק הזה</span>`
+      : p.same ? `<span class="state same">זהה לעותק שבשימוש</span>`
+      : `<span class="state diff">${ic("info")}שונה מהעותק שבשימוש</span>`;
+    const btn = inUse ? "" : `<button class="btn ${p.same ? "" : "pri"}" data-use="${esc(p.id)}" ${p.exists ? "" : "disabled"}>
+        ${p.same ? "לעבוד מהעותק הזה" : "ייבא מכאן"}</button>`;
+    return `<section class="place">
+      <div><h3>${esc(p.label)}${inUse ? `<span class="tag">בשימוש</span>` : ""}</h3></div>
+      <div class="act">${btn}</div>
+      <div class="nums"><span><b>${num(p.notes)}</b> הערות</span><span><b>${num(p.collections)}</b> מאגרים</span>
+        <span>שונה לאחרונה: <b>${esc(when(p.modified))}</b></span>${state}</div>
+      <div class="path" title="המיקום של הקובץ">${esc(p.path)}</div>
+    </section>`;
+  }).join("");
+  document.getElementById("note").innerHTML = st.places.length > 1
+    ? `לפני שעותק מוחלף בעותק האחר, הוא נשמר קודם בתיקיית הגיבויים שלידו
+       (${st.places.map(p => `<code>${esc(p.backups)}</code>`).join(" ו-")}), כך שבחירה לא נכונה לא מוחקת דבר.`
+    : "";
+  for (const b of box.querySelectorAll("[data-use]")) b.onclick = () => use(st, b.dataset.use, src);
+}
+
+async function use(st, id, src) {
+  const p = st.places.find(x => x.id === id);
+  if (!p.same && !confirm(`לייבא את ההערות והמאגרים ${p.label} (${counts(p)})?\n\n`
+      + `הם יחליפו את אלה ${src.label} (${counts(src)}). `
+      + `העותק שיוחלף יישמר קודם בתיקיית הגיבויים.`)) return;
+  say("");
+  const r = await fetch("/api/user/storage/use", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source: id }) }).then(r => r.json()).catch(e => ({ error: String(e) }));
+  if (r.error) return say(r.error, false);
+  draw(r);
+  say(p.same ? `התוכנה עובדת עכשיו מהעותק ${p.label}.` : `יובאו ההערות והמאגרים ${p.label}. שני העותקים זהים עכשיו.`, true);
+}
+
+fetch("/api/user/storage").then(r => r.json()).then(draw)
+  .catch(() => { box.innerHTML = `<div class="none">לא ניתן לקרוא את ההגדרות.</div>`; });
+</script>
+</body>
+</html>

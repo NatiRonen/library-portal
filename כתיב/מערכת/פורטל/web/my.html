@@ -19,7 +19,7 @@
     border-bottom:1px solid transparent;transition:color var(--ease),border-color var(--ease)}
   .tabs a:hover{color:var(--ink);text-decoration:none}
   .tabs a.on{color:var(--accent);border-bottom-color:var(--accent);text-decoration:none}
-  #theme{margin-inline-start:auto}
+  #theme{margin-inline-start:0}
   main{max-width:1150px;margin:0 auto;padding:26px 22px 64px}
   .bar{display:flex;gap:10px;align-items:center;margin-bottom:20px;flex-wrap:wrap}
   .bar input,.bar select{padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);
@@ -94,6 +94,7 @@
   <a class="home" id="home" href="/"><i data-icon="home"></i>בית</a>
   <div class="brand" id="brand">ההוספות שלי</div>
   <nav class="tabs"><a href="#notes" data-tab="notes"><i data-icon="pencil"></i>הערות ומידע</a><a href="#collections" data-tab="collections"><i data-icon="bookmark"></i>מאגרים</a></nav>
+  <a class="btn" href="/settings" style="margin-inline-start:auto"><i data-icon="settings"></i>הגדרות</a>
   <button id="theme" class="thm" title="מצב תצוגה" aria-label="מצב תצוגה"></button>
 </div></header>
 <main id="main"><div class="none"><span class="spin"></span></div></main>
