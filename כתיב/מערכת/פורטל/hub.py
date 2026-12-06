@@ -347,6 +347,13 @@ def make_handler(projects, registry_path, store, locked=False):
         "/api/user/members/move": "move_members",
     }
 
+    # The settings screen: which copy to work from, clearing the drive's.
+    STORAGE_POST = {
+        "/api/user/storage/use": lambda d: store.use(d["source"]),
+        "/api/user/storage/clear": lambda d: store.clear(d["place"]),
+        "/api/user/storage/enable": lambda d: store.enable(d["place"]),
+    }
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "library-portal"
         protocol_version = "HTTP/1.1"
@@ -518,12 +525,12 @@ def make_handler(projects, registry_path, store, locked=False):
 
         def do_POST(self):
             u = urllib.parse.urlparse(self.path)
-            if (u.path in USER_POST or u.path == "/api/user/storage/use") and not locked:
+            if (u.path in USER_POST or u.path in STORAGE_POST) and not locked:
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     d = json.loads(self.rfile.read(n) or b"{}")
-                    if u.path == "/api/user/storage/use":
-                        res = store.use(d["source"])
+                    if u.path in STORAGE_POST:
+                        res = STORAGE_POST[u.path](d)
                     else:
                         res = getattr(store.data, USER_POST[u.path])(d)
                         if "error" not in res:
@@ -619,7 +626,8 @@ def main():
     places = {"computer": pathlib.Path(args.userdb)} if args.userdb else user_places(root)
     store = UserStore(places, user_dir() / "settings.json")
     for k, f in places.items():
-        print(f"  your notes and collections ({k}{', in use' if k == store.source else ''}): {f}")
+        note = ", in use" if k == store.source else ", cleared: not kept here" if k in store.off else ""
+        print(f"  your notes and collections ({k}{note}): {f}")
     srv = ThreadingHTTPServer((args.host, args.port),
                               make_handler(projects, args.projects, store, locked))
     srv.daemon_threads = True

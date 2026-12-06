@@ -444,7 +444,12 @@ class UserStore:
     the settings ("import from here") makes it the source and copies it over
     the first. A copy about to be overwritten while it holds something the
     source does not is saved first in its own גיבויים folder, so a wrong
-    choice never loses anything."""
+    choice never loses anything.
+
+    A place can also be cleared ("clear the notes from the drive"): its copy
+    is deleted, after being backed up beside the copy that stays, and this
+    computer stops keeping a copy there (settings "user_off") until it is
+    turned back on — otherwise the next change would write it all back."""
 
     def __init__(self, places, settings_path, default="drive"):
         self.places = {k: pathlib.Path(v) for k, v in places.items()}
@@ -454,15 +459,20 @@ class UserStore:
         # place -> fingerprint of what this portal last wrote there: a copy
         # still holding exactly that has nothing worth a backup.
         self.written = {}
+        # Places this computer no longer keeps a copy in (cleared).
+        self.off = {k for k in (self._setting("user_off") or []) if k in self.places}
+        if len(self.off) >= len(self.places):
+            self.off = set()
         src = self._setting("user_source")
-        if src not in self.places:
-            src = default if default in self.places else next(iter(self.places))
+        if src not in self.places or src in self.off:
+            src = default if default in self.places and default not in self.off \
+                else self._active()[0]
         # A missing copy is filled from the other one: the first run after an
         # update (notes only on this computer, or only on the drive), or a new
         # computer meeting a drive that already has notes.
         fps = {k: _fingerprint(p) for k, p in self.places.items()}
         if not _has_data(fps[src]):
-            other = next((k for k in self.places if k != src and _has_data(fps[k])), None)
+            other = next((k for k in self._active() if k != src and _has_data(fps[k])), None)
             if other and fps[src] is None:
                 try:
                     self._copy(other, src)
@@ -473,7 +483,7 @@ class UserStore:
         except (OSError, sqlite3.Error) as e:
             # The drive is read-only or gone: work from the other copy for
             # now, without changing the saved choice.
-            other = next((k for k in self.places if k != src), None)
+            other = next((k for k in self._active() if k != src), None)
             if not other:
                 raise
             self.errors[src] = str(e)
@@ -481,13 +491,17 @@ class UserStore:
             self.data = UserData(self.places[src])
         self.source = src
         now = _fingerprint(self.places[src])
-        for k, p in self.places.items():
+        for k in self._active():
+            p = self.places[k]
             if k == src:
                 continue
             if not p.exists():
                 self._mirror(k)
             elif fps.get(k) == now:
                 self.written[k] = now      # already equal: no backup needed
+
+    def _active(self):
+        return [k for k in self.places if k not in self.off]
 
     # ---- settings ---------------------------------------------------------
     def _setting(self, key):
@@ -593,7 +607,7 @@ class UserStore:
     def changed(self):
         """After every change: the source copied over the other place(s)."""
         with self.lock:
-            for k in self.places:
+            for k in self._active():
                 if k != self.source:
                     self._mirror(k)
 
@@ -603,6 +617,8 @@ class UserStore:
         (which is backed up first if it differs)."""
         if source not in self.places:
             return {"error": "אין מקום כזה"}
+        if source in self.off:
+            return {"error": f"לא נשמר עותק {LABELS.get(source, source)}"}
         if not self.places[source].is_file():
             return {"error": f"אין עותק {LABELS.get(source, source)}"}
         with self.lock:
@@ -614,9 +630,76 @@ class UserStore:
             self.written.pop(source, None)
             self.errors.pop(source, None)
             self._save_setting("user_source", source)
-            for k in self.places:
+            for k in self._active():
                 if k != source:
                     self._mirror(k)
+        return {"ok": True, **self.status()}
+
+    def clear(self, k):
+        """Delete the copy at place k (the drive back as it was delivered),
+        keeping the notes in the other place. The copy and its backups are
+        first saved in the other place's גיבויים folder; only the files this
+        portal made are removed, and the folder only if nothing else is in it."""
+        keep = next((x for x in self._active() if x != k), None)
+        if k not in self.places or k in self.off or not keep:
+            return {"error": "אין עותק אחר שבו ההערות יישארו"}
+        with self.lock:
+            if self.source == k:
+                # The other place gets the latest first, and becomes the source.
+                self._mirror(keep)
+                if keep in self.errors:
+                    return {"error": f"לא ניתן לשמור את ההערות {LABELS.get(keep, keep)}, "
+                                     f"ולכן לא נמחק דבר: {self.errors[keep]}"}
+                self.data, self.source = UserData(self.places[keep]), keep
+                self._save_setting("user_source", keep)
+            p = self.places[k]
+            folder, safe = p.parent, self.places[keep].parent / BACKUPS
+            try:
+                safe.mkdir(parents=True, exist_ok=True)
+                stamp = time.strftime("%Y%m%d-%H%M%S")
+                if _has_data(_fingerprint(p)):
+                    a = sqlite3.connect(str(p), timeout=30)
+                    try:
+                        b = sqlite3.connect(str(safe / f"user-{stamp}-{k}.sqlite"))
+                        try:
+                            a.backup(b)
+                        finally:
+                            b.close()
+                    finally:
+                        a.close()
+                for f in sorted((folder / BACKUPS).glob("user-*.sqlite")):
+                    target = safe / f"{f.stem}-{k}.sqlite"
+                    if not target.exists():
+                        target.write_bytes(f.read_bytes())
+            except (OSError, sqlite3.Error) as e:
+                return {"error": f"לא ניתן לשמור גיבוי, ולכן לא נמחק דבר: {e}"}
+            try:
+                for f in [p.with_name(p.name + s) for s in ("", "-journal", "-wal", "-shm", ".tmp")]:
+                    if f.exists():
+                        f.unlink()
+                for f in (folder / BACKUPS).glob("user-*.sqlite"):
+                    f.unlink()
+                for d in (folder / BACKUPS, folder):
+                    if d.is_dir() and not any(d.iterdir()):
+                        d.rmdir()
+            except OSError as e:
+                return {"error": f"הניקוי לא הושלם: {e}"}
+            self.off.add(k)
+            self._save_setting("user_off", sorted(self.off))
+            self.errors.pop(k, None)
+            self.written.pop(k, None)
+        return {"ok": True, **self.status()}
+
+    def enable(self, k):
+        """Keep a copy at place k again: written now from the source."""
+        if k not in self.off:
+            return {"error": "העותק הזה כבר נשמר"}
+        with self.lock:
+            self.off.discard(k)
+            self._save_setting("user_off", sorted(self.off))
+            self._mirror(k)
+        if k in self.errors:
+            return {"error": f"לא ניתן לכתוב {LABELS.get(k, k)}: {self.errors[k]}"}
         return {"ok": True, **self.status()}
 
     def status(self):
@@ -633,5 +716,6 @@ class UserStore:
                         "notes": fp[0] if fp else 0, "collections": fp[1] if fp else 0,
                         "modified": mtime, "same": fp == src_fp,
                         "backups": str(p.parent / BACKUPS),
+                        "off": k in self.off,
                         "error": self.errors.get(k)})
         return {"source": self.source, "places": out}
