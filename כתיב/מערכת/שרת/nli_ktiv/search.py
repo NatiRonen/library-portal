@@ -656,7 +656,7 @@ def _saved_counts(store, index_path):
     with _COUNTS_LOCK:
         if _SAVED.get("file") != str(f) or _SAVED.get("stamp") != stamp:
             try:
-                d = json.loads(f.read_text())
+                d = json.loads(f.read_text(encoding="utf-8"))
                 counts = d["counts"] if d.get("stamp") == stamp else {}
             except (OSError, ValueError, KeyError):
                 counts = {}
@@ -680,10 +680,12 @@ def _save_count(store, index_path, key, total):
             counts.clear()
         try:
             tmp = f.with_suffix(".tmp")
+            # UTF-8 explicitly: Windows' default (cp1252) cannot write the
+            # Hebrew in the keys, and the search then failed with a 500.
             tmp.write_text(json.dumps({"stamp": stamp, "counts": counts},
-                                      ensure_ascii=False))
+                                      ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, f)
-        except OSError:
+        except (OSError, ValueError):
             pass
 
 

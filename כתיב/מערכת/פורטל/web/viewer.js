@@ -79,10 +79,16 @@ async function boot() {
   document.documentElement.style.setProperty("--pc", P.accent || "");
   $("#pname").textContent = P.name;
   $("#psub").textContent = P.subtitle || "";
+  // A lite copy: the catalogue without photographs or PDFs (package/lite.sh).
+  ctx.lite = !!P.lite;
+  if (ctx.lite) $("#psub").insertAdjacentHTML("beforeend",
+    ' <span class="tag dim" title="גרסה מצומצמת: הקטלוג והחיפוש בלבד, בלי צילומים ובלי קובצי PDF">גרסה מצומצמת</span>');
   showVersion($("#pver"), P.version, reg.update_repo, { short: true });
   $("#switch").innerHTML = reg.projects.filter(p => p.id !== PID)
     .map(p => `<a href="/p/${esc(p.id)}/">${esc(p.name)}</a>`).join("");
   A = (await import(`/web/adapters/${P.adapter || P.id}.js`)).default;
+  // An adapter may shape its filters by the copy (ctx.lite).
+  if (typeof A.filters === "function") A.filters = A.filters(ctx);
   S.per = A.per || 50;
   $("#q").placeholder = A.placeholder || "חיפוש…";
   if (!P.up) showDown(P.starting);

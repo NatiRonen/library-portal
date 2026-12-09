@@ -74,7 +74,8 @@ export default {
   async stats(ctx) {
     const s = await ctx.json("/api/stats");
     const g = s.genizah || {}, n = s.nachum || {};
-    return [["פריטים בגניזה", g.shelfmarks], ["צילומים בגניזה", g.images_ok],
+    // A lite copy holds none of the photographs: the count is the source's.
+    return [["פריטים בגניזה", g.shelfmarks], [ctx.lite ? "צילומים במקור" : "צילומים בגניזה", g.images_ok],
             ["פריטים בספריית נחום", n.shelfmarks]];
   },
 
@@ -93,6 +94,7 @@ export default {
   /* The files of one item, for the list's "download the marked ones": a
      single file as itself, several as the item's ZIP (one file per item). */
   async downloads(ctx, { raw: r }) {
+    if (ctx.lite) return [];
     const l = await ctx.json("/api/download-list", { site: r.site, inventory: r.inventory });
     const items = l.items || [];
     if (!items.length) return [];
@@ -132,7 +134,10 @@ export default {
       links.push({ label: "באתר כתיב ↗", href: `https://www.nli.org.il/he/manuscripts/NNL_ALEPH${d.alma_id}` });
     }
 
-    const n = imgs.length + files.length;
+    // A lite copy (no photographs, no files): the catalogue only.
+    if (ctx.lite && imgs.length) facts.find(f => f.label === "צילומים").html +=
+      ' <span class="muted">— לא כלולים בגרסה המצומצמת</span>';
+    const n = ctx.lite ? 0 : imgs.length + files.length;
     const actions = n ? [{
       label: `⤓ הורד ${n > 1 ? "הכל" : ""} (${imgs.length} צילומים${files.length ? ` · ${files.length} קבצים` : ""})`,
       primary: true,
@@ -177,10 +182,14 @@ export default {
       title: (d.lib_name ? d.lib_name + ": " : "") + (d.text || inv),
       sub: SITES[site] + (d.coll_name ? " · " + d.coll_name : ""),
       facts, actions, links, sections,
-      files: files.map(f => ({ label: `${f.kind} — ${(f.bytes / 1e6).toFixed(1)} MB`,
+      files: (ctx.lite ? [] : files).map(f => ({ label: `${f.kind} — ${(f.bytes / 1e6).toFixed(1)} MB`,
                                href: `${ctx.base}/file/${site}/${encodeURI(f.path)}` })),
       filesTitle: "תעתיקים וסריקות",
-      pages: imgs.length ? { title: "צילומים", emptyText: "אין צילומים לפריט זה." } : null,
+      pages: imgs.length && !ctx.lite ? { title: "צילומים", emptyText: "אין צילומים לפריט זה." } : null,
+      emptyMedia: ctx.lite && (imgs.length || files.length)
+        ? "בגרסה המצומצמת אין צילומים ותעתיקים." +
+          (fgp && d.source_host ? "<br>אפשר לצפות בפריט באתר פרידברג (נדרש חיבור לאינטרנט)." : "")
+        : null,
     };
   },
 
@@ -194,6 +203,7 @@ export default {
   },
 
   async pages(ctx, { raw: r }) {
+    if (ctx.lite) return [];
     const d = await ctx.json("/api/images", { site: r.site, inventory: r.inventory });
     return (d.images || []).map(im => pageOf(ctx, r.site, im));
   },

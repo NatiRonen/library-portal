@@ -64,6 +64,7 @@ def load_projects(path):
 
 
 SYSTEM = "מערכת"          # each project folder keeps its programs here
+LITE_MARK = "lite.txt"     # in נתונים/: this copy has no photographs or PDFs
 
 
 USER_FOLDER = "הערות ומאגרים"   # on the drive, beside the collection folders
@@ -134,9 +135,19 @@ def discover(root):
             pass
         data = next((str((base / d).resolve()) for d in m.get("data", [])
                      if (base / d).is_dir()), None)
+        # A lite copy (package/lite.sh): the catalogue and search only, no
+        # photographs or PDFs. Marked in the data folder, which no update
+        # touches -- project.json is replaced by every update.
+        if data and (pathlib.Path(data) / LITE_MARK).is_file():
+            p["lite"] = True
+            if p.get("lite_description"):
+                p["description"] = p["lite_description"]
+        p.pop("lite_description", None)
         srv = m.get("server")
         if srv and data:
-            state = user_dir() / p["id"]
+            # A lite copy keeps its own state: Ktiv's pdf_index.sqlite there
+            # lists the full drive's PDFs, which a lite copy does not have.
+            state = user_dir() / (p["id"] + ("-lite" if p.get("lite") else ""))
             state.mkdir(exist_ok=True)
             subst = {"{data}": data, "{state}": str(state)}
             cmd = []

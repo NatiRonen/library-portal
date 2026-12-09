@@ -23,6 +23,7 @@
   .card .st.down i{background:var(--err)}
   .card .st.starting i{background:var(--warn)}
   .card .sub{color:var(--muted);font-size:13.5px;margin-top:-8px}
+  .card .lite{font-size:12.5px;color:var(--muted);border:1px dashed var(--line,#ccc);border-radius:6px;padding:3px 8px;align-self:flex-start}
   .card p{margin:0;font-size:15px;line-height:1.7}
   .card .sz{font-size:12.5px;color:var(--muted);display:flex;gap:6px;align-items:baseline}
   .card .sz b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
@@ -92,6 +93,7 @@ grid.innerHTML = reg.projects.map(p => `
     <div class="hd"><h2>${esc(p.name)}</h2>
       <span class="st ${state(p)}"${p.starting ? ` title="${SLOW}"` : ""}><i></i>${STATE[state(p)]}</span></div>
     ${p.subtitle ? `<div class="sub">${esc(p.subtitle)}</div>` : ""}
+    ${p.lite ? `<div class="lite">גרסה מצומצמת — הקטלוג והחיפוש בלבד, בלי צילומים ובלי קובצי PDF</div>` : ""}
     ${p.description ? `<p>${esc(p.description)}</p>` : ""}
     ${p.up ? `<div class="sz" data-size title="">נפח בדיסק: <b>…</b></div>` : ""}
     <div class="nums" data-nums>${p.up ? "<div><small>טוען…</small></div>" : ""}</div>
@@ -134,6 +136,9 @@ for (const p of reg.projects.filter(p => p.up)) {
   const el = grid.querySelector(`[data-id="${p.id}"] [data-size]`);
   fetch(`/p/${p.id}/b/api/size`).then(r => r.ok ? r.json() : Promise.reject())
     .then(d => {
+      // A lite copy holds only the databases; the other parts are what the
+      // full collection would hold, as recorded in them.
+      if (p.lite && d.parts && d.parts.databases != null) d = { bytes: d.parts.databases, parts: {} };
       el.querySelector("b").textContent = human(d.bytes);
       el.title = Object.entries(d.parts || {})
         .map(([k, v]) => `${PART[k] || k}: ${human(v)}`).join("\n");
@@ -145,7 +150,7 @@ for (const p of reg.projects.filter(p => p.up)) {
 for (const p of reg.projects.filter(p => p.up)) {
   const box = grid.querySelector(`[data-id="${p.id}"] [data-nums]`);
   const base = `/p/${p.id}/b`;
-  const ctx = { base, num, esc,
+  const ctx = { base, num, esc, lite: !!p.lite,
     url: (path, q) => base + path + (q ? "?" + new URLSearchParams(q) : ""),
     json: (path, q) => fetch(base + path + (q ? "?" + new URLSearchParams(q) : "")).then(r => r.json()) };
   import(`/web/adapters/${p.adapter || p.id}.js`)

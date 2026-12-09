@@ -45,7 +45,8 @@ export default {
   per: 100,
   debounce: 220,
 
-  filters: [
+  // A lite copy has no PDFs, so it has no PDF filter (ctx.lite).
+  filters: ctx => [
     { id: "group", label: "קבוצת זכויות", value: "",
       options: [["", "כל הקבוצות"], ["A", "קבוצה A"], ["B", "קבוצה B"], ["C", "קבוצה C"]] },
     { id: "digital", label: "סריקה", value: "1",
@@ -54,14 +55,14 @@ export default {
     // shorter list answers faster. "הכל" widens it to the whole catalogue.
     { id: "haspdf", label: "PDF", value: "1",
       options: [["1", "רק עם PDF"], ["", "הכל (עם PDF ובלי)"], ["0", "רק בלי PDF"]] },
-  ],
+  ].filter(f => !(ctx.lite && f.id === "haspdf")),
 
   async stats(ctx) {
     const s = await ctx.json("/api/stats");
     // הורדו: scanned and the PDF of its scans is here (a cover-only PDF is
     // not). An older server sends no "downloaded"; then it is left out.
     const out = [["רשומות", s.records], ["סרוקים", s.digital]];
-    if (s.downloaded != null) out.push(["הורדו (PDF אצלנו)", s.downloaded]);
+    if (s.downloaded != null && !ctx.lite) out.push(["הורדו (PDF אצלנו)", s.downloaded]);
     return out;
   },
 
@@ -77,6 +78,7 @@ export default {
 
   /* The list's "download the marked ones": the manuscript's PDF, when built. */
   async downloads(ctx, row) {
+    if (ctx.lite) return [];
     const { pdf } = await this.record(ctx, row);
     return pdf ? [{ href: pdf.src, name: pdf.name }] : [];
   },
@@ -84,7 +86,7 @@ export default {
   async record(ctx, { raw: r }) {
     const note = !r.digital ? GROUP_NOTE.N
       : r.no_images ? (partial(r) ? PARTIAL_NOTE : NO_IMAGES_NOTE) : GROUP_NOTE[r.group] || "";
-    const pdf = r.pdf ? {
+    const pdf = r.pdf && !ctx.lite ? {
       src: ctx.base + "/pdf/" + encodeURI(r.pdf.replace(/^.*?\/pdf\/(?=[^/]+\/[^/]+\/[^/]+$)/, "data/pdf/")),
       name: r.pdf.split("/").pop(),
     } : null;
@@ -95,7 +97,12 @@ export default {
       note,
       pdf,
       actions: pdf ? [{ label: "⤓ הורד את כתב היד (PDF)", href: pdf.src, download: pdf.name, primary: true }] : [],
-      emptyMedia: pdf ? null : r.no_images
+      emptyMedia: pdf ? null : ctx.lite
+        ? (r.no_images ? (partial(r) ? "חלק מהצילומים חסרים בשרת התמונות של הספרייה."
+                                     : "בשרת התמונות של הספרייה אין צילומים לפריט זה.")
+           : "בגרסה המצומצמת אין קובצי PDF." +
+             (scannable(r) ? "<br>אפשר לצפות בצילומים המקוריים מהשרת של הספרייה (נדרש חיבור לאינטרנט)." : ""))
+        : r.no_images
         ? (partial(r) ? "חלק מהצילומים חסרים בשרת התמונות של הספרייה, ולכן לא ייבנה PDF לפריט זה."
                       : "בשרת התמונות של הספרייה אין צילומים לפריט זה, ולכן לא ייבנה לו PDF.") :
         "טרם נבנה קובץ PDF לפריט זה." +
