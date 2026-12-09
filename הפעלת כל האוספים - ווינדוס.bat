@@ -23,6 +23,9 @@ if not defined PORTAL (
   pause
   exit /b 1
 )
+rem Hebrew folder names in Explorer, for every collection here (a hidden
+rem desktop.ini per folder, nothing renamed; see folder-names.ps1).
+if exist "%PORTAL%\folder-names.ps1" start "" /b powershell -NoProfile -ExecutionPolicy Bypass -File "%PORTAL%\folder-names.ps1" "%~dp0." >nul 2>&1
 
 call "%PORTAL%\python-win.cmd" find
 if defined PY goto :python

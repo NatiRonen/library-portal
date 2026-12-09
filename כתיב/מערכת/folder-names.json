@@ -1,0 +1,29 @@
+{
+ "names": {
+  "images": "תמונות",
+  "pdf": "קובצי PDF",
+  "thumbs": "תמונות מוקטנות",
+  "images/res_1000": "רזולוציה 1000",
+  "images/res_1500": "רזולוציה 1500",
+  "images/res_2000": "רזולוציה 2000",
+  "images/res_3000": "רזולוציה 3000",
+  "images/res_max": "רזולוציה מרבית",
+  "pdf/group_A": "קבוצה א'",
+  "pdf/group_B": "קבוצה ב'",
+  "pdf/group_C": "קבוצה ג'",
+  "pdf/not_scanned": "לא נסרקו",
+  "pdf/*/unknown_holder": "מחזיק לא ידוע",
+  "thumbs/unknown_holder": "מחזיק לא ידוע",
+  "images/unknown_holder": "מחזיק לא ידוע",
+  "images/res_*/unknown_holder": "מחזיק לא ידוע"
+ },
+ "holders": {
+  "file": "holders.json",
+  "folders": [
+   "pdf/*/*",
+   "thumbs/*",
+   "images/*",
+   "images/res_*/*"
+  ]
+ }
+}

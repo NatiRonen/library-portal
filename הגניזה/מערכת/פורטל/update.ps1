@@ -149,6 +149,11 @@ try {
       # it is not deleted or moved by accident.
       $s = Get-Item -LiteralPath $sys.FullName -Force
       $s.Attributes = $s.Attributes -bor [IO.FileAttributes]::Hidden
+      # Hebrew folder names in Explorer, by the code just installed. Its own
+      # process: whatever happens there, the update itself has succeeded.
+      $fn = Get-ChildItem -LiteralPath $sys.FullName -Directory |
+        ForEach-Object { Join-Path $_.FullName 'folder-names.ps1' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+      if ($fn) { try { & powershell -NoProfile -ExecutionPolicy Bypass -File $fn $f.FullName } catch { } }
       $n++
     }
     # Run from the drive root: also its launchers and read-me.
